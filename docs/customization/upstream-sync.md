@@ -62,6 +62,8 @@ git tag company-v$(cat VERSION)-1
 | `frontend/src/views/auth/Login.vue` | 中（登录流程偶有重构） | 取上游，重新做 ZS-02/03/04 三处最小编辑 |
 | `frontend/src/components/IMChannelPanel.vue` | 中（平台在持续扩张） | 只保留钉钉/企业微信两项；上游新增平台默认不暴露 |
 | `frontend/src/config/integrations.ts` | 高（上游会持续新增集成 tab） | `INTEGRATION_PREVIEW_ITEMS` 保持 `im / api / mcpserver`；`INTEGRATION_TABS` 不要缩减 |
+| `internal/models/providers/builtin.go` | 高（上游会新增厂商） | `Builtins()` 只保留 `newGenericProvider()`；新增厂商默认不暴露 |
+| `internal/application/service/model.go` | 中（模型服务逻辑常改） | 保留三处「不清空 `managed_by`」与删除规则；合并时以上游结构为准，重新套用这几行 |
 | `frontend/src/config/toolbox.ts` / `views/toolbox/Toolbox.vue` | 中 | 以「TOOLBOX_ITEMS 不含 browserconnection」为准重放，同步清理引用 |
 | `frontend/src/components/UserMenu.vue` | 低 | 重新删两个 menu-item |
 | `frontend/src/views/integrations/ApiIntegrationSettings.vue` | 低 | 重新删 `row--doc` 区块 |

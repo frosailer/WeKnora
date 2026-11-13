@@ -14,10 +14,6 @@
                 <div class="hint-popover">
                   <p class="hint-popover__title">{{ $t('settings.sandbox.pageHintTitle') }}</p>
                   <p class="hint-popover__text">{{ $t('settings.sandbox.pageHint') }}</p>
-                  <a class="hint-popover__link" :href="sandboxGuideUrl" target="_blank" rel="noopener noreferrer">
-                    {{ $t('settings.sandbox.viewClusterGuide') }}
-                    <t-icon name="jump" size="14px" />
-                  </a>
                 </div>
               </template>
             </t-popup>
@@ -272,7 +268,6 @@ import { useConfirmDelete } from '@/components/settings/useConfirmDelete'
 import { getSession } from '@/api/chat/index'
 import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities'
 import { formatStringDate } from '@/utils'
-import { docsUrl } from '@/utils/docsUrl'
 import { matchesResourceQuery } from '@/utils/resourceListSearch'
 import {
   deleteSandboxConfig,
@@ -296,8 +291,6 @@ const deploymentCapabilities = useDeploymentCapabilitiesStore()
 const dockerBackendEnabled = computed(() =>
   deploymentCapabilities.isSupported('settings.sandbox.docker'),
 )
-
-const sandboxGuideUrl = docsUrl('sandboxDeployment')
 
 const backendTypes = [...NAMED_SANDBOX_BACKEND_TYPES]
 
@@ -737,11 +730,6 @@ onMounted(async () => {
 }
 .header-actions { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
 .header-action { .settings-list-action(); }
-.hint-popover__link {
-  display: inline-flex; align-items: center; align-self: flex-start; gap: 5px; margin-top: 4px;
-  color: var(--td-brand-color); font-size: var(--app-text-sm); text-decoration: none;
-  &:hover { color: var(--td-brand-color-hover); text-decoration: underline; }
-}
 .hint-trigger { .settings-title-help(); }
 .hint-popover { display: flex; flex-direction: column; gap: 4px; max-width: 340px; }
 .hint-popover__title { margin: 0; color: var(--td-text-color-primary); font-size: var(--app-text-md); font-weight: 600; }

@@ -48,6 +48,28 @@
       </div>
     </template>
 
+    <!--
+      右下角操作区：创建时（仅系统管理员）提供「全员可见」勾选框，
+      勾选后写 is_builtin=true，模型对所有空间可见。
+    -->
+    <template #footer-right>
+      <template v-if="!isEdit && authStore.isSystemAdmin">
+        <t-checkbox v-model="globalVisible" class="global-visible"
+          :label="$t('model.editor.globalVisible')" />
+        <t-tooltip :content="$t('model.editor.globalVisibleHint')" placement="top">
+          <t-icon name="help-circle" class="global-visible__help" />
+        </t-tooltip>
+      </template>
+      <t-button theme="default" variant="outline" :disabled="saving" @click="handleCancel">
+        {{ $t('common.cancel') }}
+      </t-button>
+      <t-button theme="primary" :loading="saving"
+        :disabled="formData.provider === 'weknoracloud' && wkcCredentialState !== 'configured'"
+        @click="handleConfirm">
+        {{ $t('model.editor.saveAndClose') }}
+      </t-button>
+    </template>
+
     <t-form :inert="saving || undefined" ref="formRef" :data="formData" :rules="rules" layout="vertical">
 
       <section v-if="!isEdit" class="setting-drawer__section">
@@ -256,54 +278,16 @@
             </div>
           </template>
 
-          <!--
-            模型名称：厂商内置目录做候选，同时允许自由输入（filterable + creatable）。
-            选中目录内模型时自动带出上下文窗口 / 输出上限 / 视觉 / 维度（仅填空字段）。
-          -->
           <div class="form-item">
             <label class="form-label required">{{ $t('model.modelName') }}</label>
-            <!--
-              没有内置目录时用纯输入框：TDesign 的 select 在零选项时会隐藏整个
-              浮层（hideEmptyPopup），连 creatable 的"创建"行也一并藏掉，于是
-              用户能打字、但没有任何方式提交，失焦后输入直接丢失。自定义
-              (OpenAI 兼容接口) 正是这种情况，所以那里根本填不进模型名。
-            -->
+            <!-- 本部署只保留自定义 OpenAI 兼容厂商，模型名直接文本输入。 -->
             <t-input
-              v-if="catalogModelOptions.length === 0"
               v-model="formData.modelName"
-              :placeholder="getModelNamePlaceholder()"
               :disabled="formData.provider === 'weknoracloud' && wkcCredentialState !== 'configured'"
               clearable
               autocomplete="off"
               spellcheck="false"
             />
-            <t-select
-              v-else
-              v-model="formData.modelName"
-              filterable
-              creatable
-              clearable
-              :placeholder="getModelNamePlaceholder()"
-              :disabled="formData.provider === 'weknoracloud' && wkcCredentialState !== 'configured'"
-              :popup-props="{ overlayClassName: 'wk-popover catalog-model-select-popup', overlayInnerStyle: matchTriggerWidth }"
-              @create="handleCatalogModelCreate"
-              @change="handleCatalogModelChange"
-            >
-              <t-option v-for="opt in catalogModelOptions" :key="opt.value" :value="opt.value" :label="opt.label"
-                :show-overflow-tooltip="false">
-                <div class="catalog-model-option">
-                  <span class="catalog-model-option__name">{{ opt.label }}</span>
-                  <span v-if="opt.value !== opt.label" class="catalog-model-option__id">{{ opt.value }}</span>
-                  <span class="catalog-model-option__badges">
-                    <span v-if="opt.contextWindow" class="catalog-badge">{{ opt.contextWindow }}</span>
-                    <span v-if="opt.dimension" class="catalog-badge">{{ $t('model.editor.dimensionLabel') }} {{ opt.dimension }}</span>
-                    <span v-if="opt.reasoning" class="catalog-badge catalog-badge--accent">{{ $t('model.editor.catalog.reasoning') }}</span>
-                    <span v-if="opt.vision" class="catalog-badge catalog-badge--accent">{{ $t('model.editor.catalog.vision') }}</span>
-                  </span>
-                </div>
-              </t-option>
-            </t-select>
-            <p v-if="catalogModelOptions.length > 0" class="form-desc">{{ $t('model.editor.catalog.hint') }}</p>
           </div>
 
           <div class="form-item">
@@ -599,13 +583,7 @@
                 :placeholder="$t('model.editor.advanced.compat.placeholder')" class="compat-textarea"
                 :status="specCompatError ? 'error' : undefined" />
               <p v-if="specCompatError" class="form-desc form-desc--error">{{ $t('model.editor.advanced.compat.invalid') }}: {{ specCompatError }}</p>
-              <p v-else class="form-desc">
-                {{ $t('model.editor.advanced.compat.desc') }}
-                <a :href="COMPAT_DOC_URL" target="_blank" rel="noopener noreferrer" class="compat-doc-link">
-                  {{ $t('model.editor.advanced.compat.docLink') }}
-                  <t-icon name="jump" size="12px" />
-                </a>
-              </p>
+              <p v-else class="form-desc">{{ $t('model.editor.advanced.compat.desc') }}</p>
             </div>
           </template>
         </template>
@@ -635,6 +613,7 @@ import {
 import { useI18n } from 'vue-i18n'
 import { useUIStore } from '@/stores/ui'
 import { useModelProvidersStore } from '@/stores/modelProviders'
+import { useAuthStore } from '@/stores/auth'
 import {
   credentialLabelForModelType,
   extraFieldLabel,
@@ -657,7 +636,6 @@ import CredentialResource, {
 } from '@/components/credentials/CredentialResource.vue'
 import { shouldShowOllamaUnavailableTip } from '@/components/modelEditorSourceState'
 import { WEKNORA_CLOUD_PROVIDER, WKC_MODEL_KINDS, WKC_MODEL_NAME_BY_KIND } from '@/utils/weknoraCloudModels'
-import { docsUrl } from '@/utils/docsUrl'
 
 interface CustomHeaderItem {
   key: string
@@ -714,9 +692,6 @@ const PROTOCOL_OPTIONS = [
   'google-generative-ai',
 ] as const
 
-/** Field reference for parameters.spec.compat, per protocol and model type. */
-const COMPAT_DOC_URL = docsUrl('modelsCompat')
-
 /** Legacy thinking_control values still honoured by catalog.Resolve. */
 const LEGACY_THINKING_CONTROL_VALUES = ['none', 'enable_thinking', 'thinking_type', 'chat_template_kwargs'] as const
 
@@ -731,12 +706,13 @@ interface Props {
   modelData?: ModelFormData | null
   /** Create mode only: fields to start the new model's form with. */
   draft?: Partial<ModelFormData> | null
-  saveModel: (data: ModelFormData & { modelType?: EditorModelType }) => Promise<void>
+  saveModel: (data: ModelFormData & { modelType?: EditorModelType; isBuiltin?: boolean }) => Promise<void>
 }
 
 const { t, locale } = useI18n()
 const uiStore = useUIStore()
 const providersStore = useModelProvidersStore()
+const authStore = useAuthStore()
 
 const props = withDefaults(defineProps<Props>(), {
   visible: false,
@@ -892,17 +868,6 @@ const applyExtraFieldDefaults = () => {
   }
 }
 
-// 内置模型目录 → 模型名下拉候选（可自由输入）
-interface CatalogModelOption {
-  value: string
-  label: string
-  contextWindow: string
-  dimension?: number
-  reasoning: boolean
-  vision: boolean
-  entry?: ModelCatalogEntry
-}
-
 const catalogEntries = computed<ModelCatalogEntry[]>(() => {
   const entries = selectedProvider.value?.models || []
   // Managed aliases are already used by the cloud setup page. They have no
@@ -921,23 +886,6 @@ const catalogEntries = computed<ModelCatalogEntry[]>(() => {
   // accepts images, so it arrives typed "chat" and every one of them was
   // dropped, leaving the picker empty for every vendor.
   return entries
-})
-
-const catalogModelOptions = computed<CatalogModelOption[]>(() => {
-  const options: CatalogModelOption[] = catalogEntries.value.map(entry => ({
-    value: entry.id,
-    label: entry.name || entry.id,
-    contextWindow: entry.context_window ? formatTokenCount(entry.context_window) : '',
-    dimension: entry.dimension || undefined,
-    reasoning: !!entry.reasoning || (entry.thinking_levels?.length ?? 0) > 0,
-    vision: Array.isArray(entry.input) && entry.input.includes('image'),
-    entry,
-  }))
-  const current = (formData.value.modelName || '').trim()
-  if (current && !options.some(o => o.value === current)) {
-    options.unshift({ value: current, label: current, contextWindow: '', reasoning: false, vision: false })
-  }
-  return options
 })
 
 const findCatalogEntry = (name: string) => catalogEntries.value.find(m => m.id === name)
@@ -1022,17 +970,6 @@ const applyCatalogEntry = (entry: ModelCatalogEntry) => {
     formData.value.dimension = entry.dimension
     catalogFilled.value.dimension = entry.dimension
   }
-}
-
-const handleCatalogModelCreate = (value: string | number | boolean | bigint) => {
-  formData.value.modelName = String(value ?? '').trim()
-}
-
-const handleCatalogModelChange = (value: unknown) => {
-  const name = typeof value === 'string' ? value.trim() : ''
-  if (!name) return
-  const entry = findCatalogEntry(name)
-  if (entry) applyCatalogEntry(entry)
 }
 
 // 接入诊断（只读）：厂商 / 模型名 / Base URL / 协议覆盖变化后 400ms 防抖调用目录解析
@@ -1218,6 +1155,8 @@ const apiKeyPlaceholder = computed(() => {
 const formRef = ref()
 const saving = ref(false)
 const saveError = ref('')
+// 创建时可选「全员可见」：写入 is_builtin=true，所有空间可用，仅系统管理员可改删。
+const globalVisible = ref(false)
 
 // Settings itself listens on window for Escape. Capture it while saving so
 // the parent cannot unmount this editor before the request finishes.
@@ -1592,6 +1531,7 @@ watch(
 watch(() => props.visible, () => {
   invalidateConnectionTest(false)
   saveError.value = ''
+  globalVisible.value = false
 }, { flush: 'sync' })
 
 // 重置表单
@@ -1624,6 +1564,7 @@ const resetForm = () => {
   catalogFilled.value = {}
   advancedOpen.value = false
   saveError.value = ''
+  globalVisible.value = false
   searchKeyword.value = ''
   invalidateConnectionTest(false)
   resolveRevision++
@@ -2083,7 +2024,7 @@ const handleConfirm = async () => {
     await props.saveModel({
       ...formData.value,
       extraConfig: buildExtraConfig(),
-      ...(isEdit.value ? {} : { modelType: activeModelType.value }),
+      ...(isEdit.value ? {} : { modelType: activeModelType.value, isBuiltin: globalVisible.value }),
     })
     emit('update:visible', false)
     invalidateConnectionTest(false)
@@ -2243,8 +2184,7 @@ const handleCancel = () => {
   margin-top: 6px;
 }
 
-.provider-doc-link a,
-.compat-doc-link {
+.provider-doc-link a {
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -2288,6 +2228,18 @@ const handleCancel = () => {
     font-weight: 500;
     line-height: 1;
   }
+}
+
+/* 底部「全员可见」勾选框（仅创建 + 系统管理员） */
+.global-visible {
+  margin-right: 2px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.global-visible__help {
+  color: var(--td-text-color-placeholder);
+  cursor: help;
 }
 
 .model-type-options,

@@ -54,6 +54,10 @@ type CreateModelRequest struct {
 	Source      types.ModelSource     `json:"source"      binding:"required"`
 	Description string                `json:"description"`
 	Parameters  types.ModelParameters `json:"parameters"  binding:"required"`
+	// IsBuiltin marks the new row as globally visible: every workspace can use
+	// it, and only system administrators may edit or delete it. System-admin
+	// only; the row is never YAML-managed (managed_by stays empty).
+	IsBuiltin bool `json:"is_builtin"`
 }
 
 // CreateModel godoc
@@ -89,6 +93,11 @@ func (h *ModelHandler) CreateModel(c *gin.Context) {
 	logger.Infof(ctx, "Creating model, Tenant ID: %d, Model name: %s, Model type: %s",
 		tenantID, secutils.SanitizeForLog(req.Name), secutils.SanitizeForLog(string(req.Type)))
 
+	if req.IsBuiltin && !types.IsSystemAdminFromContext(ctx) {
+		c.Error(errors.NewForbiddenError("only system administrators can create globally visible models"))
+		return
+	}
+
 	// SSRF validation for model BaseURL
 	if req.Parameters.BaseURL != "" {
 		if err := secutils.ValidateURLForSSRF(req.Parameters.BaseURL); err != nil {
@@ -110,6 +119,7 @@ func (h *ModelHandler) CreateModel(c *gin.Context) {
 		Source:      req.Source,
 		Description: secutils.SanitizeForLog(req.Description),
 		Parameters:  req.Parameters,
+		IsBuiltin:   req.IsBuiltin,
 	}
 
 	if err := h.service.CreateModel(ctx, model); err != nil {

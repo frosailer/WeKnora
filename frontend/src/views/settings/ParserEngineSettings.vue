@@ -432,6 +432,7 @@ import {
   type ParserEngineConfig,
 } from '@/api/system'
 import { getWeKnoraCloudStatus } from '@/api/model'
+import { filterVisibleParserEngines } from '@/config/parserEngines'
 
 const { t } = useI18n()
 const uiStore = useUIStore()
@@ -527,12 +528,13 @@ const ENGINE_ORDER: Record<string, number> = {
 }
 
 const sortedEngines = computed(() => {
-  return [...engines.value].sort((a, b) => {
-    const oa = ENGINE_ORDER[a.Name] ?? 100
-    const ob = ENGINE_ORDER[b.Name] ?? 100
-    if (oa !== ob) return oa - ob
-    return a.Name.localeCompare(b.Name)
-  })
+  return filterVisibleParserEngines(engines.value)
+    .sort((a, b) => {
+      const oa = ENGINE_ORDER[a.Name] ?? 100
+      const ob = ENGINE_ORDER[b.Name] ?? 100
+      if (oa !== ob) return oa - ob
+      return a.Name.localeCompare(b.Name)
+    })
 })
 
 function hasConfigFields(engineName: string): boolean {

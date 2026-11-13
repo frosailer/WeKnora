@@ -8,6 +8,7 @@
 | 日期 | 变更 | 结果 |
 | --- | --- | --- |
 | 2026-11-13 | ZS-01 ~ ZS-13 | 品牌改名、蓝色主题（图标 / favicon / 登录页）；隐藏用户菜单外链、设置导航 Ollama/Cloud/网络搜索、成员管理 RBAC 链接、API 文档区块、网页嵌入/CLI/Chrome/Claw 集成入口及其在智能体编辑器、聊天输入框的引导；IM 平台收敛为钉钉 / 企业微信；工具箱移除浏览器连接；语言仅中英；后端提示词中文化并把对内/对外的研发主体表述改为「产品研发部」。验证：语言文件经 Node 解析通过、提示词与内置智能体 YAML 经 Python 解析通过、`WeKnora` 可见词残留 0（仅保留 `X-WeKnora-Signature` 协议头示例等标识）、无 lint 报错。 |
+| 2026-11-14 | ZS-14 | 模型管理：删除内置模型指南、厂商只保留 `generic`、管理员创建全员可见模型、编辑不再清空 `managed_by`。 |
 
 ---
 
@@ -391,3 +392,73 @@
 **不改**：`INTEGRATION_TABS`、`INTEGRATION_TAB_CAPABILITY`、`IntegrationSettingsSection.vue` 的各 tab 分支，以及对应 i18n 键。
 
 **风险**：低-中。上游若新增集成 tab，只需决定是否加入 `INTEGRATION_PREVIEW_ITEMS`；`Settings.vue` 的 `data_extensions` 与 `navItems` 需保持一致。
+
+---
+
+## ZS-14 精简模型管理 + 管理员创建全员可见模型
+
+**目标**
+
+1. 删除「查看内置模型管理指南」入口；删除高级设置里的「查看字段说明」链接；
+2. 厂商下拉只保留「自定义 (OpenAI 兼容接口)」；模型名称改为纯文本输入（无默认提示字），不再展示模型目录候选；
+3. 移除设置 → 系统管理 → 「模型目录」菜单，以及模型管理页右上角的同名入口；
+4. 系统管理员创建模型时可勾选「全员可见」，模型对所有空间可见；
+5. 编辑模型不再清空 `managed_by`，YAML 归属保持不变。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `frontend/src/views/settings/ModelSettings.vue` | 删除内置模型指南链接；删除右上角「模型目录」入口；创建时把 `isBuiltin` 透传为 `is_builtin`；删除保护改为「仅 YAML 管理的内置模型不可删」 |
+| `frontend/src/components/ModelEditorDialog.vue` | 删除高级设置里的「查看字段说明」链接；模型名称固定为纯文本输入（去掉目录下拉、默认 placeholder 与目录提示）；创建模式 + 系统管理员时，底部按钮左侧显示「全员可见」勾选框（带说明 tooltip）；提交时带 `isBuiltin`；关闭/重置时清空 |
+| `frontend/src/views/settings/Settings.vue` | 系统管理分组移除 `model-catalog` 导航项（页面与深链保留） |
+| `frontend/src/api/model/index.ts` | `ModelConfig` 增加 `is_builtin` / `managed_by` |
+| `frontend/src/i18n/locales/zh-CN.ts`、`en-US.ts` | 新增 `model.editor.globalVisible`、`globalVisibleHint` |
+| `internal/models/providers/builtin.go` | `Builtins()` 只注册 `newGenericProvider()`（其余厂商定义文件保留） |
+| `internal/handler/model.go` | `CreateModelRequest` 增加 `is_builtin`；非系统管理员设置该字段返回 403 |
+| `internal/handler/dto/model.go` | 模型响应暴露 `managed_by`（前端据此判断能否删除） |
+| `internal/application/service/model.go` | `CreateModel` 校验系统管理员并保持 `managed_by` 为空；`UpdateModel` / `UpdateModelCredentials` / `ClearModelCredential` 不再清空 `managed_by`；`DeleteModel` 只拒删 YAML 管理的模型，全员可见模型仅系统管理员可删 |
+
+**行为**
+
+- 添加/编辑模型不再展示模型目录：名称输入框不带 placeholder，也没有候选下拉；`catalogModelOptions` 与两个目录选择回调一并删除（目录数据仍用于解析默认能力）。
+- 「全员可见」只在**创建**时可选，且仅系统管理员可见；写入 `is_builtin=true`、`managed_by=""`。
+- 该模型对其他空间只读：既有 DTO 逻辑会对非系统管理员剥离 `base_url`、`extra_config` 与凭据。
+- 系统管理员编辑/删除该模型；其他空间的租户管理员调用会被服务端拒绝。
+- 编辑 YAML 管理的模型时 `managed_by` 保持 `"yaml"`，下次启动 `builtin_models.yaml` 仍会按文件覆盖该行（以文件为准）。
+- 全局模型不受 YAML 影响（`managed_by` 为空，启动 reconcile 不会碰它）。
+- 删除时按行自身的 `tenant_id` 执行（系统管理员可能处在另一个空间，否则 `Delete` 会命中 0 行）。
+- 卡片上的删除按钮判断改为：普通模型看租户管理员；内置模型要求系统管理员且 `managed_by !== "yaml"`（YAML 管理的仍无删除入口）。
+
+**注意**
+
+- 厂商只剩 `generic` 后，历史行若写着 `openai` / `aliyun` 等，会按 `runtime.Resolve` 的既有行为降级为「OpenAI 兼容 baseline」，仍可正常调用。
+- 需要重建 app 镜像；前端需重新构建。
+
+**风险**：中（涉及厂商注册、删除规则与 `managed_by` 语义；均为纯后端逻辑，无数据迁移）。
+
+---
+
+## ZS-15 隐藏云解析引擎 + 移除沙箱集群指南链接
+
+**目标**
+
+1. 设置 → 解析引擎：不再展示 `MinerU Cloud`、`PaddleOCR-VL Cloud`、`智源云`（实际为腾讯云服务，`weknoracloud`）三个云解析引擎；
+2. 设置 → 沙箱配置：问号弹层里的「集群搭建指南」链接删除。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `frontend/src/config/parserEngines.ts`（新增） | 定义 `HIDDEN_PARSER_ENGINES = { weknoracloud, mineru_cloud, paddleocr_vl_cloud }` 与 `filterVisibleParserEngines()` |
+| `frontend/src/stores/editorResources.ts` | `parserEngines` 拉取后统一过滤，知识库解析设置、附件上传等所有消费者都看不到云引擎 |
+| `frontend/src/views/settings/ParserEngineSettings.vue` | 设置页直接调接口，复用 `filterVisibleParserEngines` 过滤卡片列表；各引擎配置区块、`CONFIGURABLE_ENGINES`、`ENGINE_ORDER` 保留 |
+| `frontend/src/views/settings/SandboxSettings.vue` | 删除问号弹层里的「集群搭建指南」链接、`sandboxGuideUrl`、`docsUrl` import 与 `.hint-popover__link` 样式 |
+| `frontend/src/components/SandboxConfigEditorDrawer.vue` | 删除 `cubeApiKeyWhere`（Cube API Key）与 `howToBuildTemplate`（构建模板）两条文档链接，以及 `clusterGuideUrl`、`docsUrl` import |
+
+**行为与注意**
+
+- 引擎定义、凭证校验与后端解析能力都保留，只是 UI 入口被裁掉；已有知识库若配置了云引擎，解析仍按原配置执行。
+- 沙箱配置里引用第三方仪表盘的链接（E2B API Keys）保留，只删指向 WeKnora 文档的两条。
+
+**风险**：低（纯前端展示裁剪）。

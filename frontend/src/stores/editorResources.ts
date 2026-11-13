@@ -21,6 +21,7 @@ import {
 } from '@/api/skill'
 import { getAgentTools, getAgentTypePresets, getPlaceholders, type AgentToolCatalog, type AgentTypePreset, type PlaceholdersResponse } from '@/api/agent'
 import { getTenantRetrievalConfig } from '@/api/retrieval'
+import { filterVisibleParserEngines } from '@/config/parserEngines'
 import { isStorageConfigDenied } from './storageEngineAccess'
 import { createCachedResource } from './resourceCache'
 
@@ -218,7 +219,10 @@ export const useEditorResourcesStore = defineStore('editorResources', () => {
   const parserEnginesResource = createCachedResource(
     async () => {
       const resp = await getParserEngines()
-      return resp?.data && Array.isArray(resp.data) ? resp.data : []
+      const rows = resp?.data && Array.isArray(resp.data) ? resp.data : []
+      // 云解析引擎在本部署不提供，统一在这里裁掉：知识库解析设置、
+      // 附件上传等所有读取 parserEngines 的地方都看不到它们。
+      return filterVisibleParserEngines(rows)
     },
     (rows) => {
       parserEngines.value = rows

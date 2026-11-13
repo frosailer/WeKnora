@@ -101,6 +101,17 @@ func (s *modelService) resolveWeKnoraCloudCredentials(ctx context.Context, param
 func (s *modelService) CreateModel(ctx context.Context, model *types.Model) error {
 	logger.Infof(ctx, "Creating model: %s, type: %s, source: %s", model.Name, model.Type, model.Source)
 
+	// Globally visible models are a system-administrator action: the row is
+	// readable by every workspace, so a tenant admin must not create one.
+	if model.IsBuiltin {
+		if !types.IsSystemAdminFromContext(ctx) {
+			return apperrors.NewForbiddenError("only system administrators can create globally visible models")
+		}
+		// Admin-created globals are runtime rows, never YAML-owned; leaving
+		// managed_by empty keeps the startup reconciler away from them.
+		model.ManagedBy = ""
+	}
+
 	// Handle remote models (e.g., OpenAI, Azure)
 	if model.Source == types.ModelSourceRemote {
 		logger.Info(ctx, "Remote model detected, setting status to active")
@@ -355,11 +366,13 @@ func (s *modelService) UpdateModel(ctx context.Context, model *types.Model) erro
 			logger.Warnf(ctx, "Non-system-admin attempted to update builtin model: %s", model.ID)
 			return apperrors.NewForbiddenError("only system administrators can update builtin models")
 		}
-		// A UI edit is an explicit runtime override. Clear YAML ownership so
-		// the startup reconciler does not silently replace the saved values.
+		// Keep the existing YAML ownership marker: a UI edit must not turn a
+		// deployment-managed model into an orphan that YAML can no longer
+		// reconcile. If the deployment edits the same row in
+		// config/builtin_models.yaml, that file stays authoritative on restart.
 		model.TenantID = existingModel.TenantID
 		model.IsBuiltin = true
-		model.ManagedBy = ""
+		model.ManagedBy = existingModel.ManagedBy
 	}
 
 	// Update model in repository
@@ -409,10 +422,8 @@ func (s *modelService) UpdateModelCredentials(
 	if !changed {
 		return existing, nil
 	}
-	if existing.IsBuiltin {
-		// Credential changes are also runtime overrides of YAML-managed data.
-		existing.ManagedBy = ""
-	}
+	// managed_by is intentionally preserved: a credential edit must not
+	// detach the row from config/builtin_models.yaml.
 	if err := s.repo.Update(ctx, existing); err != nil {
 		return nil, err
 	}
@@ -453,9 +464,7 @@ func (s *modelService) ClearModelCredential(ctx context.Context, id, field strin
 	if !changed {
 		return nil
 	}
-	if existing.IsBuiltin {
-		existing.ManagedBy = ""
-	}
+	// See UpdateModelCredentials: clearing a field keeps YAML ownership.
 	if err := s.repo.Update(ctx, existing); err != nil {
 		return err
 	}
@@ -483,8 +492,17 @@ func (s *modelService) DeleteModel(ctx context.Context, id string) error {
 		return ErrModelNotFound
 	}
 	if existingModel.IsBuiltin {
-		logger.Warnf(ctx, "Attempted to delete builtin model: %s", id)
-		return apperrors.NewBadRequestError("builtin models cannot be deleted")
+		// Rows owned by config/builtin_models.yaml are retired by editing the
+		// file. Admin-created global models (managed_by empty) are ordinary
+		// runtime rows and may be deleted, but only by a system administrator
+		// because the deletion is visible to every workspace.
+		if existingModel.ManagedBy == types.BuiltinModelManagedBy {
+			logger.Warnf(ctx, "Attempted to delete YAML-managed builtin model: %s", id)
+			return apperrors.NewBadRequestError("builtin models managed by config/builtin_models.yaml cannot be deleted")
+		}
+		if !types.IsSystemAdminFromContext(ctx) {
+			return apperrors.NewForbiddenError("only system administrators can delete globally visible models")
+		}
 	}
 
 	usage, err := s.getModelUsageDetails(ctx, tenantID, id)
@@ -511,8 +529,14 @@ func (s *modelService) DeleteModel(ctx context.Context, id string) error {
 		)
 	}
 
-	// Delete model from repository
-	err = s.repo.Delete(ctx, tenantID, id)
+	// Delete model from repository. Globally visible rows may belong to the
+	// tenant that created them, while the system administrator deleting one can
+	// be scoped to a different workspace, so use the row's own tenant id.
+	deleteTenantID := tenantID
+	if existingModel.IsBuiltin {
+		deleteTenantID = existingModel.TenantID
+	}
+	err = s.repo.Delete(ctx, deleteTenantID, id)
 	if err != nil {
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{
 			"model_id":  id,

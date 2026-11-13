@@ -54,6 +54,10 @@ export interface ModelConfig {
   type: 'KnowledgeQA' | 'Embedding' | 'Rerank' | 'VLLM' | 'ASR';
   source: 'local' | 'remote';
   description?: string;
+  /** 全员可见（仅系统管理员创建时可设置）；true 时 is_builtin=true。 */
+  is_builtin?: boolean;
+  /** "yaml" 表示由 config/builtin_models.yaml 管理，其余为空。 */
+  managed_by?: string;
   parameters: {
     base_url?: string;
     api_key?: string;

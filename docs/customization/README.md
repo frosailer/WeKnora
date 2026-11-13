@@ -52,12 +52,16 @@ docs/customization/
 | ZS-11 | 语言选项全局收敛为 zh-CN / en-US | `frontend/src/views/settings/GeneralSettings.vue` | 低 | 已实施 |
 | ZS-12 | 后端对外文案品牌化 + 提示词中文化 | `config/prompt_templates/*.yaml`、`config/builtin_agents.yaml`、`internal/handler/memory.go` 等 9 个 Go 文件 | 高（YAML 由上游频繁调整） | 已实施 |
 | ZS-13 | 隐藏网页嵌入 / CLI / Chrome 插件 / Claw Skill / 网络搜索入口 | `frontend/src/config/integrations.ts`、`frontend/src/views/settings/Settings.vue` | 中（集成清单上游会持续新增） | 已实施 |
+| ZS-14 | 精简模型管理 + 管理员创建全员可见模型 | `ModelSettings.vue`、`ModelEditorDialog.vue`、`api/model/index.ts`、`internal/models/providers/builtin.go`、`internal/handler/model.go`、`internal/handler/dto/model.go`、`internal/application/service/model.go` | 中（厂商注册与模型服务逻辑） | 已实施 |
+| ZS-15 | 隐藏云解析引擎 + 移除沙箱文档链接 | `config/parserEngines.ts`、`stores/editorResources.ts`、`ParserEngineSettings.vue`、`SandboxSettings.vue`、`SandboxConfigEditorDrawer.vue` | 低 | 已实施 |
 
 ## 4.1 已确认的决策（2026-11-13）
 
 | 决策点 | 结论 |
 | --- | --- |
-| 实施范围 | 全部已实施（ZS-01 ~ ZS-13） |
+| 实施范围 | 全部已实施（ZS-01 ~ ZS-15） |
+| 模型厂商 | 厂商下拉只保留「自定义 (OpenAI 兼容接口)」，其余厂商不注册 |
+| 全员可见模型 | 系统管理员创建模型时可勾选「全员可见」（`is_builtin=true`）；编辑模型不改 `managed_by` |
 | 语言选项 | 登录页与「设置 → 常规设置」两处都只保留 zh-CN / en-US |
 | 历史数据边界 | 本项目从未部署使用，**所有功能都不需要考虑存量数据兼容**（IM 无历史渠道、无旧配置、无旧会话） |
 | 工具箱「浏览器连接」 | 只隐藏入口（含聊天里指向它的两处跳转），保留 `BrowserConnectionSettings.vue` 与 `stores/browserConnection.ts`（对应 ZS-10） |
@@ -107,9 +111,25 @@ docs/customization/
 - `internal/application/service/automation.go`、`internal/mcpserver/tools_ask.go`、`internal/handler/session/host_approval_mode.go`、`internal/handler/sandbox_check.go`、`internal/im/service.go`（用户可见提示文案）
 - `internal/mcpserver/server.go`、`cmd/server/main.go`（MCP 服务说明 / Swagger 信息）
 
+**模型管理（ZS-14）**
+
+- `frontend/src/views/settings/ModelSettings.vue`（删除内置模型指南链接；透传 `is_builtin`；删除保护只针对 YAML 管理的模型）
+- `frontend/src/components/ModelEditorDialog.vue`（创建时「全员可见」勾选框）
+- `frontend/src/api/model/index.ts`（`ModelConfig` 增加 `is_builtin` / `managed_by`）
+- `internal/models/providers/builtin.go`（只注册 `generic`）
+- `internal/handler/model.go`、`internal/handler/dto/model.go`（创建请求支持 `is_builtin`，响应暴露 `managed_by`）
+- `internal/application/service/model.go`（全局模型仅系统管理员可建；编辑不清空 `managed_by`；删除保护按 `managed_by` 区分）
+
+**解析引擎与沙箱（ZS-15）**
+
+- `frontend/src/config/parserEngines.ts`（云解析引擎隐藏清单与过滤函数）
+- `frontend/src/stores/editorResources.ts`（`parserEngines` 统一过滤）
+- `frontend/src/views/settings/ParserEngineSettings.vue`（列表过滤）
+- `frontend/src/views/settings/SandboxSettings.vue`、`frontend/src/components/SandboxConfigEditorDrawer.vue`（删除 WeKnora 文档链接）
+
 ## 5.1 改动面评估
 
-共 **80 个文件**（前端 31 代码 + 27 资源，后端 9 个 Go + 13 个 YAML 配置）。逻辑改动集中在 6 处入口裁剪（纯删除，不新增分支）和 1 条深色模式 logo 反色规则；其余全部是字符串 / 颜色 / 资源替换。
+共 **96 个文件**（前端 66、后端 Go 13、YAML 13、变更文档 4）。逻辑改动集中在 6 处入口裁剪（纯删除，不新增分支）和 1 条深色模式 logo 反色规则；其余全部是字符串 / 颜色 / 资源替换。
 
 | 类别 | 文件 | 是否必需 | 上游冲突面 | 可再压缩吗 |
 | --- | --- | --- | --- | --- |
@@ -126,6 +146,9 @@ docs/customization/
 | 入口裁剪 | `UserMenu.vue`、`Settings.vue`、`config/integrations.ts`、`TenantMembers.vue`、`IMChannelPanel.vue`、`IntegrationSettingsSection.vue`、`ApiIntegrationSettings.vue`、`AgentEditorModal.vue`、`AgentCreateContextualGuide.vue`、`Input-field.vue`、`Toolbox.vue`、`config/toolbox.ts`、`BrowserTaskPreview.vue` | 必需（明确需求） | 低-中 | 均为删除式改动，无替代实现 |
 | 后端提示词 | `config/prompt_templates/*.yaml` ×12、`config/builtin_agents.yaml` | 必需（模型自称 / 助手名 / 中文语境） | 高，升级时整段替换 | 不能 |
 | 后端零散文案 | 9 个 Go 文件，各 1–2 行 | 必需（对外提示） | 低 | 不能 |
+| 厂商收敛 | `internal/models/providers/builtin.go` | 必需（明确需求） | 高（上游会新增厂商） | 不能 |
+| 模型管理界面 | `ModelSettings.vue`、`ModelEditorDialog.vue`、`api/model/index.ts` | 必需（明确需求） | 中 | 不能 |
+| 全局模型服务端 | `internal/handler/model.go`、`internal/handler/dto/model.go`、`internal/application/service/model.go` | 必需（明确需求） | 中 | 不能 |
 
 **结论**：除入口裁剪和深色模式 logo 规则外，其余改动都是需求直接对应的最小编辑；没有新增分支逻辑、没有改接口、没有动 ID/存储键。资源文件占 27 个，属一次性替换，升级时按 `upstream-sync.md` 的冲突热区表处理。
 
@@ -157,6 +180,13 @@ go build ./...
 - [ ] 设置 → API 集成：无「API 文档」区块，其余 API Key 功能正常
 - [ ] 工具箱：只剩技能 / MCP；浏览器连接旧链接不报错
 - [ ] 浏览器控制台无新增报错，前端 network 无 4xx/5xx 激增
+- [ ] 设置 → 模型管理：无「查看内置模型管理指南」、无「模型目录」入口；添加模型时厂商下拉只有「自定义 (OpenAI 兼容接口)」，模型名称为纯文本输入且无提示字
+- [ ] 设置 → 系统管理：无「模型目录」菜单
+- [ ] 设置 → 解析引擎：无 MinerU Cloud / PaddleOCR-VL Cloud / 智源云
+- [ ] 知识库解析设置、附件上传：同样不再出现上述云解析引擎
+- [ ] 设置 → 沙箱配置：问号弹层无「集群搭建指南」，配置抽屉无「Cube API Key 说明」「构建模板」两条文档链接（E2B 仪表盘链接保留）
+- [ ] 添加/编辑模型 → 高级设置：无「查看字段说明」链接
+- [ ] 系统管理员添加模型时底部有「全员可见」勾选框；勾选后其他空间可见且只读；该模型卡片有删除按钮，YAML 管理的模型仍不可删
 - [ ] 模型回答「你是谁」时称「智源」，不出现 WeKnora / Tencent；提示词为中文
 - [ ] 内置助手显示为「智源助手」
 - [ ] `docs/customization/changes.md` 中对应条目状态改为「已实施」

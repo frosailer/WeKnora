@@ -5614,6 +5614,8 @@ export default {
         sourceLabel: 'Model Source',
         sourceLocal: 'Ollama',
         sourceRemote: 'API',
+        globalVisible: 'Visible to all workspaces',
+        globalVisibleHint: 'When checked, every workspace can use this model, and only system administrators can edit or delete it.',
         description: {
           chat: 'Configure large language models for conversations',
           embedding: 'Configure embedding models for text vectorization',

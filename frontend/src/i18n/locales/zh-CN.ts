@@ -4321,6 +4321,8 @@ export default {
       sourceLabel: '模型来源',
       sourceLocal: 'Ollama',
       sourceRemote: 'API',
+      globalVisible: '全员可见',
+      globalVisibleHint: '勾选后，该模型对所有空间可见，且只有系统管理员可以修改或删除。',
       baseUrlLabel: 'Base URL',
       displayNameLabel: '显示名称（可选）',
       displayNamePlaceholder: '例如：客服问答模型',

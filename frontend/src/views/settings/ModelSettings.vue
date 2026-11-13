@@ -16,28 +16,12 @@
                     ? 'modelSettings.builtinModels.descriptionAdmin'
                     : 'modelSettings.builtinModels.description') }}
                 </p>
-                <a class="doc-link" :href="docsUrl('models')" target="_blank"
-                  rel="noopener noreferrer">
-                  {{ $t('modelSettings.builtinModels.viewGuide') }}
-                  <t-icon name="link" class="link-icon" />
-                </a>
+
               </div>
             </template>
           </t-popup>
         </div>
         <div class="model-header-actions">
-          <t-button
-            v-if="authStore.isSystemAdmin"
-            type="button"
-            theme="default"
-            variant="text"
-            size="small"
-            class="model-header-action"
-            @click="uiStore.openSettings('model-catalog')"
-          >
-            <template #icon><t-icon name="control-platform" /></template>
-            {{ $t('modelCatalog.title') }}
-          </t-button>
           <t-button
             v-if="authStore.hasRole('admin')"
             type="button"
@@ -341,7 +325,6 @@ import { useUIStore } from '@/stores/ui'
 import { focusKbEditorSection } from '@/config/contextualGuides'
 import { useChatResourcesStore } from '@/stores/chatResources'
 import { useModelProvidersStore } from '@/stores/modelProviders'
-import { docsUrl } from '@/utils/docsUrl'
 import { matchesResourceQuery } from '@/utils/resourceListSearch'
 import { useAssistantDataChange } from '@/utils/assistantDataChange'
 import {
@@ -590,10 +573,14 @@ const isModelCardClickable = (model: any) => canEditModel(model)
 
 const canManageModel = (model: any) => canEditModel(model)
 
-// Built-in lifecycle remains deployment-managed (YAML / SQL). The UI only
-// exposes configuration and credential editing to SystemAdmin.
-const canDeleteModel = (model: any) =>
-  authStore.hasRole('admin') && !model.isBuiltin
+// YAML-managed builtin models stay deployment-owned (retire them by editing
+// config/builtin_models.yaml). A globally visible model created from this UI
+// has managed_by empty and is an ordinary row: system administrators can
+// delete it.
+const canDeleteModel = (model: any) => {
+  if (!model.isBuiltin) return authStore.hasRole('admin')
+  return authStore.isSystemAdmin && model.managed_by !== 'yaml'
+}
 
 const onModelCardClick = (event: Event, type: ModelType, model: any) => {
   if (!isModelCardClickable(model)) return
@@ -723,6 +710,8 @@ const handleModelSave = async (modelData: any) => {
       type: getModelType(saveType),
       source: modelData.source,
       description: '',
+      // 仅创建时生效：系统管理员可勾选「全员可见」，写入 is_builtin=true。
+      ...(!editingModel.value && modelData.isBuiltin ? { is_builtin: true } : {}),
       parameters: {
         base_url: modelData.baseUrl?.trim() || '',
         ...apiKeyFields,
@@ -777,7 +766,9 @@ const handleModelSave = async (modelData: any) => {
 // 删除模型
 const deleteModel = async (_type: ModelType, modelId: string) => {
   const model = allModels.value.find(m => m.id === modelId)
-  if (model?.is_builtin) {
+  // YAML 管理的模型只能通过编辑 builtin_models.yaml 下线；管理员在界面上
+  // 创建的「全员可见」模型（managed_by 为空）允许删除。
+  if (model?.is_builtin && model.managed_by === 'yaml') {
     MessagePlugin.warning(t('modelSettings.toasts.builtinCannotDelete'))
     return
   }

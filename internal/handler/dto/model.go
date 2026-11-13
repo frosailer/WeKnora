@@ -188,6 +188,10 @@ type ModelResponse struct {
 	IsDefault   bool               `json:"is_default" extensions:"x-agent"`
 	DefaultFor  []string           `json:"default_for,omitempty" extensions:"x-agent"`
 	IsBuiltin   bool               `json:"is_builtin" extensions:"x-agent"`
+	// ManagedBy is "yaml" for rows owned by config/builtin_models.yaml and
+	// empty for every other row (UI / API / admin-created global models).
+	// The UI uses it to decide whether a builtin model may be deleted.
+	ManagedBy   string             `json:"managed_by,omitempty"`
 	Status      types.ModelStatus  `json:"status" extensions:"x-agent"`
 	CreatedAt   time.Time          `json:"created_at"`
 	UpdatedAt   time.Time          `json:"updated_at"`
@@ -334,6 +338,7 @@ func NewModelResponse(ctx context.Context, m *types.Model) *ModelResponse {
 		IsDefault:    m.IsDefault,
 		DefaultFor:   m.DefaultFor,
 		IsBuiltin:    m.IsBuiltin,
+		ManagedBy:    m.ManagedBy,
 		Status:       m.Status,
 		CreatedAt:    m.CreatedAt,
 		UpdatedAt:    m.UpdatedAt,
