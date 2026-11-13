@@ -27,16 +27,15 @@ export type IntegrationPreviewIcon =
   | { type: 'icon'; name: string }
   | { type: 'emoji'; value: string }
 
-/** Sidebar hover preview + Integrations modal nav — add new entries here. */
+/**
+ * Settings → 发布集成 的实际入口清单。
+ * 注意：`INTEGRATION_TABS` 仍保留全部 tab（路由别名与深链用），这里只决定导航是否露出。
+ */
 export const INTEGRATION_PREVIEW_ITEMS: Array<{
   key: IntegrationTab
   icon: IntegrationPreviewIcon
 }> = [
   { key: 'im', icon: { type: 'icon', name: 'chat-message' } },
-  { key: 'embed', icon: { type: 'icon', name: 'code' } },
   { key: 'api', icon: { type: 'icon', name: 'secured' } },
   { key: 'mcpserver', icon: { type: 'icon', name: 'tools' } },
-  { key: 'cli', icon: { type: 'icon', name: 'code' } },
-  { key: 'chrome', icon: { type: 'icon', name: 'extension' } },
-  { key: 'claw', icon: { type: 'emoji', value: '🦞' } },
 ]

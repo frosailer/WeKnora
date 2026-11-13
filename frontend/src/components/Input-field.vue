@@ -45,7 +45,6 @@ import {
   type ScopeCapabilities,
 } from '@/utils/tool-capabilities';
 import {
-  isAgentWebSearchEnabled,
   isAgentWebSearchReady,
   isTenantWebSearchReady,
 } from '@/utils/agentWebSearch';
@@ -58,7 +57,6 @@ import {
 } from '@/utils/agent-readiness';
 import { formatLocalizedList } from '@/utils/format-list';
 import { SKILL_ICON, type MentionItem, type MentionItemType, type MentionRequestItem } from '@/types/mention';
-import { toolboxLocation } from '@/config/toolbox';
 import { supportedLevels, levelLabelKey, levelFromLegacy, clampLevel, type ReasoningLevel } from '@/utils/reasoningEffort';
 import { customAgentStreamMode } from '@/utils/agent-mode';
 import { isVoiceInputSupported, useVoiceInput, type VoiceInputError } from '@/composables/useVoiceInput';
@@ -294,17 +292,6 @@ watch([selectedAgentId, () => settingsStore.selectedAgentSourceTenantId], async 
   }
 }, { immediate: true });
 
-// 智能体是否启用了网络搜索（仅显式开启才算支持）
-const isWebSearchEnabledByAgent = computed(() => {
-  if (!hasAgentConfig.value) return null;
-  return isAgentWebSearchEnabled(currentAgentConfig.value);
-});
-
-// 网络搜索是否被智能体禁用
-const isWebSearchDisabledByAgent = computed(() => {
-  return hasAgentConfig.value && isWebSearchEnabledByAgent.value !== true;
-});
-
 // 知识库选择是否被智能体锁定
 // 1. 如果智能体配置了 kb_selection_mode = 'none' → 完全禁用知识库
 // 其他情况用户都可以在允许的范围内通过 @ 选择知识库
@@ -466,20 +453,6 @@ const isImageUploadEnabledByAgent = computed(() => {
   return currentAgentConfig.value?.image_upload_enabled === true;
 });
 
-// Input 工具栏：仅当智能体已启用且搜索引擎可用时才显示
-const showWebSearchButton = computed(() => {
-  if (hasAgentConfig.value && settingsStore.selectedAgentSourceTenantId && !isWebSearchReadinessKnown.value) {
-    return false;
-  }
-  if (!hasAgentConfig.value) {
-    return isTenantWebSearchReady(webSearchProviders.value);
-  }
-  return isAgentWebSearchReady(
-    currentAgentConfig.value,
-    webSearchProviders.value,
-    selectedSharedAgent.value?.web_search_ready,
-  );
-});
 const showImageUploadButton = computed(() => isImageUploadEnabledByAgent.value);
 
 // 语音输入：复用智能体的「音频上传 + ASR 模型」配置
@@ -694,7 +667,6 @@ const hostApprovalModeVisible = computed(() =>
 );
 
 const isAgentEnabled = computed(() => settingsStore.isAgentEnabled);
-const isWebSearchEnabled = computed(() => settingsStore.isWebSearchEnabled);
 const selectedKbIds = computed(() => settingsStore.settings.selectedKnowledgeBases || []);
 const selectedFileIds = computed(() => settingsStore.settings.selectedFiles || []);
 const selectedTags = computed(() => settingsStore.settings.selectedTags || []);
@@ -1013,18 +985,11 @@ const browserSourceUnavailableHint = computed(() => {
   return 'localBrowser.settingsHint';
 });
 
-const openBrowserConnectionSettings = () => {
-  void router.push(toolboxLocation('browserconnection'));
-};
-
 const toggleBrowserSource = () => {
   showMention.value = false;
   showModelSelector.value = false;
   showAgentModeSelector.value = false;
-  if (browserConnection.knownOffline) {
-    openBrowserConnectionSettings();
-    return;
-  }
+  if (browserConnection.knownOffline) return;
   settingsStore.toggleLocalBrowser(!settingsStore.isLocalBrowserEnabled);
 };
 
@@ -2726,21 +2691,6 @@ const onDragOver = (e: DragEvent) => {
   e.preventDefault();
 };
 
-const handleGoToWebSearchSettings = () => {
-  uiStore.openSettings('websearch');
-  if (route.path !== '/platform/settings') {
-    router.push('/platform/settings');
-  }
-};
-
-const handleGoToWebSearchConfig = () => {
-  if (hasAgentConfig.value && selectedAgent.value) {
-    handleGoToAgentSettings('websearch');
-    return;
-  }
-  handleGoToWebSearchSettings();
-};
-
 const handleGoToAgentSettings = (section?: string) => {
   const agent = selectedAgent.value;
   if (!agent) {
@@ -2849,49 +2799,6 @@ const showAgentNotReadyMessage = (
     duration: 5000
   });
 }
-
-const toggleWebSearch = () => {
-  // 互斥：虽然不是弹出层，但操作时关闭其他弹出层体验更好
-  showMention.value = false;
-  showModelSelector.value = false;
-  showAgentModeSelector.value = false;
-
-  // 如果智能体禁用了网络搜索，不允许开启
-  if (isWebSearchDisabledByAgent.value) {
-    MessagePlugin.warning(t('input.webSearchDisabledByAgent'));
-    return;
-  }
-
-  if (!isWebSearchConfigured.value) {
-    const messageContent = h('div', { style: 'display: flex; flex-direction: column; gap: 6px; max-width: 280px;' }, [
-      h('span', { style: 'color: var(--td-text-color-primary); line-height: 1.5;' }, t('input.messages.webSearchNotConfigured')),
-      h('a', {
-        href: '#',
-        onClick: (e: Event) => {
-          e.preventDefault();
-          handleGoToWebSearchConfig();
-        },
-        style: 'color: var(--td-brand-color); text-decoration: none; font-weight: 500; cursor: pointer; align-self: flex-start;',
-        onMouseenter: (e: Event) => {
-          (e.target as HTMLElement).style.textDecoration = 'underline';
-        },
-        onMouseleave: (e: Event) => {
-          (e.target as HTMLElement).style.textDecoration = 'none';
-        }
-      }, t('input.goToAgentSettings'))
-    ]);
-    MessagePlugin.warning({
-      content: () => messageContent,
-      duration: 5000
-    });
-    return;
-  }
-
-  const currentValue = settingsStore.isWebSearchEnabled;
-  const newValue = !currentValue;
-  settingsStore.toggleWebSearch(newValue);
-  MessagePlugin.success(newValue ? t('input.messages.webSearchEnabled') : t('input.messages.webSearchDisabled'));
-};
 
 const toggleKbSelector = () => {
   showKbSelector.value = !showKbSelector.value;
@@ -3067,7 +2974,6 @@ defineExpose({
               </div>
               <div v-else class="tooltip-with-link">
                 <span>{{ $t(browserSourceUnavailableHint) }}</span>
-                <a href="#" @click.prevent="openBrowserConnectionSettings">{{ $t('localBrowser.openSettings') }}</a>
               </div>
             </template>
             <button type="button" class="control-btn browser-source-btn"
@@ -3081,34 +2987,6 @@ defineExpose({
               @click.stop="toggleBrowserSource">
               <BrowserIcon class="control-icon" />
             </button>
-          </t-tooltip>
-
-          <!-- WebSearch 开关按钮（智能体未启用时不显示） -->
-          <t-tooltip v-if="showWebSearchButton" placement="top" theme="light"
-            :popupProps="{ overlayClassName: 'input-field-tooltip' }">
-            <template #content>
-              <span v-if="isWebSearchConfigured">{{ isWebSearchEnabled ? $t('input.webSearch.toggleOff') :
-                $t('input.webSearch.toggleOn') }}</span>
-              <div v-else class="tooltip-with-link">
-                <span>{{ $t('input.webSearch.notConfigured') }}</span>
-                <a href="#" @click.prevent="handleGoToWebSearchConfig">{{ $t('input.goToAgentSettings') }}</a>
-              </div>
-            </template>
-            <div class="control-btn websearch-btn" :class="{
-              'active': isWebSearchEnabled && isWebSearchConfigured,
-              'disabled': !isWebSearchConfigured
-            }" @click.stop="toggleWebSearch">
-              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"
-                class="control-icon websearch-icon" :class="{ 'active': isWebSearchEnabled && isWebSearchConfigured }">
-                <circle cx="9" cy="9" r="7" stroke="currentColor" stroke-width="1.2" fill="none" />
-                <path d="M 9 2 A 3.5 7 0 0 0 9 16" stroke="currentColor" stroke-width="1.2" fill="none" />
-                <path d="M 9 2 A 3.5 7 0 0 1 9 16" stroke="currentColor" stroke-width="1.2" fill="none" />
-                <line x1="2.94" y1="5.5" x2="15.06" y2="5.5" stroke="currentColor" stroke-width="1.2"
-                  stroke-linecap="round" />
-                <line x1="2.94" y1="12.5" x2="15.06" y2="12.5" stroke="currentColor" stroke-width="1.2"
-                  stroke-linecap="round" />
-              </svg>
-            </div>
           </t-tooltip>
 
           <!-- 图片上传按钮（智能体未启用时不显示） -->
@@ -4045,56 +3923,6 @@ const getImgSrc = (url: string) => {
   }
 }
 
-.websearch-btn {
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  min-width: auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-
-  &.active {
-    background: var(--td-bg-color-secondarycontainer);
-
-    .websearch-icon {
-      color: var(--td-brand-color);
-    }
-
-    &:hover {
-      background: var(--td-bg-color-secondarycontainer);
-    }
-  }
-
-  &:not(.active) {
-    .websearch-icon {
-      color: var(--td-text-color-secondary);
-    }
-
-    &:hover {
-      background: var(--td-bg-color-secondarycontainer-hover);
-
-      .websearch-icon {
-        color: var(--td-text-color-primary);
-      }
-    }
-  }
-
-  &.agent-controlled {
-    cursor: not-allowed;
-    opacity: 0.85;
-
-    &:hover {
-      background: var(--td-bg-color-secondarycontainer);
-    }
-
-    &.active:hover {
-      background: var(--td-bg-color-secondarycontainer);
-    }
-  }
-}
-
 :global(.input-field-tooltip) {
   .t-popup__content {
     box-shadow: var(--td-shadow-2);
@@ -4119,11 +3947,6 @@ const getImgSrc = (url: string) => {
 
 :global(.tooltip-with-link a:hover) {
   text-decoration: underline;
-}
-
-.websearch-icon {
-  width: 18px;
-  height: 18px;
 }
 
 .dropdown-arrow {

@@ -669,16 +669,8 @@ const drawerConfirmText = computed(() =>
 );
 
 const platformOptions = computed(() => ([
-  { value: 'wecom' as IMPlatform, label: t('agentEditor.im.wecom'), logo: wecomLogo },
-  { value: 'feishu' as IMPlatform, label: t('agentEditor.im.feishu'), logo: feishuLogo },
-  { value: 'lark' as IMPlatform, label: t('agentEditor.im.lark'), logo: larkLogo },
-  { value: 'slack' as IMPlatform, label: t('agentEditor.im.slack'), logo: slackLogo },
-  { value: 'telegram' as IMPlatform, label: t('agentEditor.im.telegram'), logo: telegramLogo },
   { value: 'dingtalk' as IMPlatform, label: t('agentEditor.im.dingtalk'), logo: dingtalkLogo },
-  { value: 'mattermost' as IMPlatform, label: t('agentEditor.im.mattermost'), logo: mattermostLogo },
-  { value: 'wechat' as IMPlatform, label: t('agentEditor.im.wechat'), logo: wechatLogo },
-  { value: 'qqbot' as IMPlatform, label: t('agentEditor.im.qqbot'), logo: qqbotLogo },
-  { value: 'yunzhijia' as IMPlatform, label: t('agentEditor.im.yunzhijia'), logo: yunzhijiaLogo },
+  { value: 'wecom' as IMPlatform, label: t('agentEditor.im.wecom'), logo: wecomLogo },
 ]));
 
 const localeOptions = computed(() => ([
@@ -743,7 +735,7 @@ const defaultCredentials = (): Record<string, any> => ({});
 
 const formData = ref({
   target_agent_id: '',
-  platform: 'wecom' as IMPlatform,
+  platform: 'dingtalk' as IMPlatform,
   name: '',
   mode: 'websocket' as 'webhook' | 'websocket' | 'longpoll',
   output_mode: 'stream' as 'stream' | 'full',
@@ -1024,8 +1016,8 @@ function resetForm() {
   wechatQRStatus.value = '';
   formData.value = {
     target_agent_id: filterAgentId.value || '',
-    platform: 'wecom',
-    name: defaultChannelName('wecom'),
+    platform: 'dingtalk',
+    name: defaultChannelName('dingtalk'),
     mode: 'websocket',
     output_mode: 'stream',
     locale: '',

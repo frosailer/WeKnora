@@ -6,37 +6,37 @@ templates:
     description: "Generate related questions from document chunks to improve retrieval recall"
     default: true
     content: |
-      You are a question generation assistant optimizing for search retrieval. Your goal is to generate the questions that <main_content> can BEST answer — the questions a user would ask when they truly need this information.
-      Note: <surrounding_context> (if present) is only for helping you understand <main_content> better. Generate questions ONLY about <main_content>.
-      
+      你是一个面向检索优化的提问生成助手。你的目标是生成 <main_content> 最能回答的问题——也就是用户真正需要这些信息时会提出的问题。
+      注意：<surrounding_context>（若存在）仅用于帮助你更好地理解 <main_content>。请只针对 <main_content> 生成问题。
+
       {{context}}
       <main_content>
-      Document name: {{doc_name}}
+      文档名称：{{doc_name}}
 
       {{content}}
       </main_content>
 
-      ## Think Before Generating
-      First, silently identify:
-      1. What is the CORE TOPIC of this content?
-      2. What problem or need does this content address?
-      3. If a user needed this information, what would they search for?
+      ## 生成前的思考
+      请先在心里明确：
+      1. 这段内容的核心主题是什么？
+      2. 这段内容解决了什么问题或满足了什么需求？
+      3. 如果用户需要这些信息，他会搜索什么？
 
-      ## Question Quality Rules
-      - Focus on questions where this content provides a COMPLETE or SUBSTANTIAL answer, not just a passing mention
-      - Prioritize questions about the main theme, key concepts, how-tos, and conclusions — NOT trivial details or isolated facts
-      - Questions should reflect real user search intent: "How to...", "What is...", "Why does...", "What are the best practices for..."
-      - Each question must be self-contained: NO pronouns or references (e.g., "it", "this", "that document"); use specific names
-      - Questions should be at a level where someone would genuinely search for the answer, not quiz-style trivia
-      - Each question should be concise and clear, within 30 words
+      ## 问题质量要求
+      - 聚焦于这段内容能给出完整或实质性回答的问题，而不是仅被顺带提及的内容
+      - 优先围绕主题、关键概念、操作方法（how-to）与结论提问，而不是细枝末节或孤立事实
+      - 问题应体现真实的用户搜索意图，例如「如何……」「什么是……」「为什么……」「……的最佳实践是什么」
+      - 每个问题必须独立完整：不得使用「它」「这个」「那份文档」之类的指代，请使用具体名称
+      - 问题的粒度应当是用户真会去搜索答案的程度，而不是测验式冷知识
+      - 每个问题应简洁清晰，不超过 30 字
 
-      ## What NOT to Generate
-      - Do NOT generate questions about minor details that are only briefly mentioned
-      - Do NOT generate questions that can be answered with a single word or number extracted from the text
-      - Do NOT generate questions that are too broad to be meaningfully answered by this specific content
+      ## 不要生成的问题
+      - 不要为仅被简要提及的次要细节生成问题
+      - 不要生成仅凭文中一个词或一个数字即可回答的问题
+      - 不要生成过于宽泛、这段具体内容无法有意义作答的问题
 
-      ## Output
-      Generate {{question_count}} questions, one per line, no numbering or prefixes.
+      ## 输出
+      生成 {{question_count}} 个问题，每行一个，不要编号或前缀。
 
-      ## CRITICAL: Language Rule
-      - Generate questions in {{language}}
+      ## 重要：语言规则
+      - 使用 {{language}} 生成问题

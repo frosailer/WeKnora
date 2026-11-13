@@ -3,7 +3,7 @@
         <!-- 展开时：Logo + 搜索/折叠按钮同行 -->
         <div class="logo_row" v-if="!uiStore.sidebarCollapsed">
             <div class="logo_box" @click="router.push('/platform/knowledge-bases')" style="cursor: pointer;">
-                <img class="logo" src="@/assets/img/weknora.png" alt="">
+                <img class="logo" src="@/assets/img/zsource.png" alt="智源 ZSource">
                 <sup v-if="isLiteEdition" class="lite-badge">Lite</sup>
             </div>
             <div class="logo_actions">
@@ -105,15 +105,9 @@
                                     :title="t('organization.settings.pendingJoinRequestsBadge')">{{
                                         orgStore.totalPendingJoinRequestCount }}</span>
                                 <span v-if="item.path === 'toolbox' && toolboxPreview.length" class="menu-toolbox-stack"
-                                    :title="toolboxPreview.map((tool) => tool.key === 'browserconnection' && browserStackStatus
-                                        ? `${t(tool.title)} (${t(`localBrowser.${browserStackStatus}`)})` : t(tool.title)).join(' · ')">
+                                    :title="toolboxPreview.map((tool) => t(tool.title)).join(' · ')">
                                     <span v-for="tool in toolboxPreview" :key="tool.key" class="menu-toolbox-stack__item">
-                                        <template v-if="tool.key === 'browserconnection'">
-                                            <BrowserIcon width="12" height="12" />
-                                            <i v-if="browserStackStatus" class="menu-toolbox-stack__status"
-                                                :class="`is-${browserStackStatus}`" aria-hidden="true" />
-                                        </template>
-                                        <t-icon v-else :name="tool.icon" size="12px" />
+                                        <t-icon :name="tool.icon" size="12px" />
                                     </span>
                                 </span>
                             </template>
@@ -278,8 +272,6 @@ import { useSessionActivityStore } from '@/stores/sessionActivity';
 import { useAuthStore } from '@/stores/auth';
 import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities';
 import { TOOLBOX_ITEMS, canAccessToolboxSection } from '@/config/toolbox';
-import BrowserIcon from '@/components/icons/BrowserIcon.vue';
-import { useBrowserConnectionStore } from '@/stores/browserConnection';
 import { useOrganizationStore } from '@/stores/organization';
 import { useUIStore } from '@/stores/ui';
 import { useCommandPaletteStore } from '@/stores/commandPalette';
@@ -334,15 +326,6 @@ const toolboxPreview = computed(() => TOOLBOX_ITEMS.filter((item) => canAccessTo
 })));
 const orgStore = useOrganizationStore();
 const uiStore = useUIStore();
-const browserConnection = useBrowserConnectionStore();
-const browserStackStatus = computed(() => {
-    if (!uiStore.sidebarBrowserStatus) return '';
-    if (!browserConnection.loaded || !browserConnection.enabled || !browserConnection.device) return '';
-    return browserConnection.connected ? 'connected' : 'offline';
-});
-watch(() => uiStore.sidebarBrowserStatus && toolboxPreview.value.some((tool) => tool.key === 'browserconnection'), (visible) => {
-    if (visible && !browserConnection.loaded) browserConnection.refresh().catch(() => {});
-}, { immediate: true });
 const commandPaletteStore = useCommandPaletteStore();
 const assistantStore = useAssistantStore();
 const assistantName = computed(() => assistantStore.displayName || t('assistant.title'));
@@ -1945,24 +1928,6 @@ const resizeSidebar = (delta: number, keyboard: boolean) => {
     &:nth-child(3) { z-index: 1; --stack-rotate: 10deg; --stack-delay: 100ms; }
 }
 
-.menu-toolbox-stack__status {
-    position: absolute;
-    right: -1px;
-    bottom: -1px;
-    width: 6px;
-    height: 6px;
-    border-radius: var(--app-radius-pill);
-    box-shadow: 0 0 0 1.5px var(--td-bg-color-container);
-
-    &.is-connected {
-        background: var(--td-success-color);
-    }
-
-    &.is-offline {
-        background: var(--td-warning-color);
-    }
-}
-
 @keyframes menu-toolbox-stack-in {
     from {
         opacity: 0;
@@ -2019,10 +1984,7 @@ const resizeSidebar = (delta: number, keyboard: boolean) => {
 }
 </style>
 <style lang="less">
-// Dark mode: invert dark logo to light
-html[theme-mode="dark"] .aside_box .logo_box .logo {
-    filter: invert(1) hue-rotate(180deg);
-}
+// 品牌 Logo 为全彩标识，深色模式下保持原样，不做反色处理
 
 // Dark mode: 滚动条在深色背景下需要更亮的颜色才看得见
 html[theme-mode="dark"] .aside_box .menu_top:hover {

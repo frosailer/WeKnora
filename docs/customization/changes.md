@@ -1,0 +1,393 @@
+# 变更明细（ZS-01 ~ ZS-12）
+
+> 说明：行号为**改动前**上游代码的大致位置，用于快速定位；上游升级后行号可能漂移，以「定位锚点」为准。
+> 每条包含：目标 / 改法 / 定位锚点 / 风险 / 回退方式。
+
+## 实施记录
+
+| 日期 | 变更 | 结果 |
+| --- | --- | --- |
+| 2026-11-13 | ZS-01 ~ ZS-13 | 品牌改名、蓝色主题（图标 / favicon / 登录页）；隐藏用户菜单外链、设置导航 Ollama/Cloud/网络搜索、成员管理 RBAC 链接、API 文档区块、网页嵌入/CLI/Chrome/Claw 集成入口及其在智能体编辑器、聊天输入框的引导；IM 平台收敛为钉钉 / 企业微信；工具箱移除浏览器连接；语言仅中英；后端提示词中文化并把对内/对外的研发主体表述改为「产品研发部」。验证：语言文件经 Node 解析通过、提示词与内置智能体 YAML 经 Python 解析通过、`WeKnora` 可见词残留 0（仅保留 `X-WeKnora-Signature` 协议头示例等标识）、无 lint 报错。 |
+
+---
+
+## ZS-01 品牌名称替换（UI 文案）
+
+**目标**：界面不再出现 `WeKnora`；中文用「智源」，英文用 `ZSource`。
+
+**改动位置**
+
+| 文件 | 处理 |
+| --- | --- |
+| `frontend/src/i18n/locales/zh-CN.ts`（约 71 处） | `WeKnora` → `智源`；`WeKnora Cloud` → `智源云`；`WeKnora 助手` → `智源助手` |
+| `frontend/src/i18n/locales/en-US.ts`（约 73 处） | `WeKnora` → `ZSource`；`WeKnora Cloud` → `ZSource Cloud` |
+| `frontend/index.html:4,13` | `<title>智源 ZSource</title>`；description 去掉 WeKnora |
+| `frontend/embed.html:4` | `<title>智源 ZSource Embed</title>` |
+| `frontend/src/views/settings/Settings.vue:377` | 该导航项本次直接隐藏（见 ZS-06），无需改文案 |
+| `frontend/src/views/knowledge/components/FAQEntryManager.vue:2385-2388` | FAQ 示例数据改「什么是智源？」等 |
+| `frontend/src/views/knowledge/settings/chunkingSamples.ts:13,15,19,74,112` | 分块预览示例文本改品牌；**保留 `github.com/Tencent/WeKnora` 仓库地址示例** |
+| `frontend/src/views/settings/SystemInfo.vue:283` | 复制 Issue 模板里的 `- WeKnora version` → `- ZSource version` |
+
+**绝对不能替换的字符串**（批量替换时的保护清单）
+
+- 存储键：`WeKnora_settings`、`WeKnora_theme`、`weknora_lite_mode`、`weknora_pending_invite_token`
+- 协议/头/标识：`X-WeKnora-*`、`X-WeKnora-Signature`、`weknora://`、`aud=weknora`、`serviceName === 'WeKnora'`
+- 环境变量与命令：`WEKNORA_*`、`weknora`（CLI 二进制）、`@lyingbug/weknora`
+- 真实仓库地址：`https://github.com/Tencent/WeKnora`
+- 语气助词类小写标识：`weknora`（MCP 服务名、连接配置名等）
+
+**实测判定依据**：`WeKnora` 大写共出现在 43 个 `.vue` 文件中，其中仅 7 个文件属于「界面文案」，其余是 `WeKnoraCloud*` API/类型、`WeKnora` 存储键、组件名、日志等。**只改这 7 个 + 2 个 html + 2 个语言文件即可覆盖全部 UI 可见文案。**
+
+**风险**：低（纯字符串）。唯一注意点：i18n 文件是上游高频改动区，升级后建议用脚本重放而不是手工合并。
+
+**回退**：`git checkout <upstream-tag> -- frontend/src/i18n/locales/zh-CN.ts frontend/src/i18n/locales/en-US.ts`
+
+**实施备注（2026-11-13）**
+
+- i18n 两个文件由 `docs/customization/tools/rebrand-i18n.mjs` 生成（幂等，支持 `--check`），未做手工逐行替换。
+- `Settings.vue` 的 `weknoraCloud` 导航项没有硬编码「智源云」，改为引用既有键 `settings.weknoraCloud.title`（语言文件替换后自动变成「智源云 / ZSource Cloud」）；该项本身的隐藏属于 ZS-06，本轮不做。
+- `chunkingSamples.ts` 只改示例正文中的品牌名，`git clone https://github.com/Tencent/WeKnora` 与 docker 镜像名保持原样。
+- 校验：`node --experimental-strip-types` 解析两个语言文件通过（各 89 个顶层键）；`WeKnora` 可见残留 0 处，唯一保留的是 `X-WeKnora-Signature`（协议头示例）。
+
+---
+
+## ZS-02 Logo 替换（`zsource.png`）
+
+**目标**：所有品牌位使用 `frontend/src/assets/img/zsource.png`。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `frontend/src/components/menu.vue:6` | `src="@/assets/img/weknora.png"` → `zsource.png` |
+| `frontend/src/views/auth/Login.vue:100` | 同上，`alt="智源 ZSource"` |
+| `frontend/src/views/auth/Login.vue:1834-1836`（深色模式样式） | 原 `filter: invert(1) hue-rotate(180deg) brightness(1.1)` 是为反白单色 logo 设计的，换成彩色渐变 logo 后会偏色 → **删除该 filter** |
+
+**favicon**：已替换 `frontend/public/favicon.ico`（85328 字节，多尺寸 ICO）。
+
+**风险**：极低。需目测：侧栏 logo 与登录页各断点下的显示比例。
+
+**实施备注（2026-11-13）**
+
+- 两处引用切换为 `zsource.png`，`alt` 用「智源 ZSource」；`frontend/public/favicon.ico` 同步替换（85328 字节，多尺寸 ICO）。
+- 登录页 logo 放大为 176 / 144 / 116 / 100px（对应默认、1024、768、480 断点），左上角改为普通 `div`，保留手型光标、不再跳转。
+- 删除侧栏深色模式下 `invert(1) hue-rotate(180deg)` 的 logo 反色规则：该规则是为单色 logo 做的「保色相、翻亮度」，彩色 logo 会被整体偏色。
+- `zsource.png` 为 2172×724（约 3:1，120px 宽下高约 40px，布局无需调整），体积 964KB；如需优化可另行压缩。
+
+---
+
+## ZS-03 主题色：绿 → 蓝
+
+**目标**：全局品牌色改为 `#1F5EFF`，保留 `--td-success-*` 绿色语义（成功态就该是绿的）。
+
+**调色板（写入 `frontend/src/assets/theme/theme.css`）**
+
+> 主色 `#1F5EFF`；浅色为「浅底 → 深色」，深色模式反向（基准色是 `--td-brand-color-6`）。
+
+浅色（`:root:root, :root:root[theme-mode="light"]`）：
+
+| Token | 原值 | 新值 |
+| --- | --- | --- |
+| `--td-brand-color-1` | `#e9f8ec` | `#eaf0ff` |
+| `--td-brand-color-2` | `#09f479` | `#8fb4ff` |
+| `--td-brand-color-3` | `#08dd6e` | `#4d7dff` |
+| `--td-brand-color-4` | `#07c05f` | `#1f5eff` |
+| `--td-brand-color-5` | `#06b04d` | `#1749d6` |
+| `--td-brand-color-6` | `#049b38` | `#1239ae` |
+| `--td-brand-color-7` | `#038626` | `#0e2c85` |
+| `--td-brand-color-8` | `#027218` | `#0a2168` |
+| `--td-brand-color-9` | `#015e0d` | `#07184b` |
+| `--td-brand-color-10` | `#004b05` | `#041030` |
+| `--td-brand-color-disabled` | `#8ce0af` | `#a9c0ff` |
+
+深色（`:root:root[theme-mode="dark"]`，注意该模式基准色是 `--td-brand-color-6`）：
+
+| Token | 原值 | 新值 |
+| --- | --- | --- |
+| `--td-brand-color-1` | `#06b04d20` | `#1f5eff29` |
+| `--td-brand-color-2` | `#015e0d` | `#07184b` |
+| `--td-brand-color-3` | `#027218` | `#0a2168` |
+| `--td-brand-color-4` | `#038626` | `#0e2c85` |
+| `--td-brand-color-5` | `#049b38` | `#1749d6` |
+| `--td-brand-color-6` | `#06b04d` | `#1f5eff` |
+| `--td-brand-color-7` | `#07c05f` | `#4d7dff` |
+| `--td-brand-color-8` | `#08dd6e` | `#8fb4ff` |
+| `--td-brand-color-9` | `#09f479` | `#c9dbff` |
+| `--td-brand-color-10` | `#a6fccf` | `#eaf0ff` |
+| `--td-brand-color-disabled` | `#1a6b3b` | `#1239ae` |
+
+**零散硬编码绿色（需要同时改）**
+
+| 文件:行 | 现值 | 说明 |
+| --- | --- | --- |
+| `frontend/src/views/auth/Login.vue:836` | 大面积绿色渐变 | 改为 `linear-gradient(225deg, #03102e 0%, #06164d 15%, #0a2069 25%, #0e2a85 38%, #1642c2 50%, #1f5eff 65%, #4b7dff 78%, #7fa6ff 90%, #bdd2ff 100%)` |
+| `frontend/src/views/auth/Login.vue:1821` | 深色模式绿渐变 | 改为 `#020a1f → #0b2269 → #1a4dd6` |
+| `frontend/src/views/auth/Login.vue:872` | `rgba(16, 185, 129, 0.2)` 节点光晕 | `rgba(31, 94, 255, 0.2)` |
+| `frontend/src/views/auth/Login.vue:1893` | `rgba(6, 176, 77, 0.15)` | `rgba(31, 94, 255, 0.15)` |
+| `frontend/src/views/settings/ParserEngineSettings.vue:837,1162` | `#07c05f` | `#1f5eff`（`:1162` 保留 `!important` 语境） |
+| `frontend/src/components/SpaceAvatar.vue:50` | `'#07c05f' → '#059669'` | 改为 `'#1f5eff' → '#00c2d1'` |
+| `frontend/src/views/knowledge/settings/DataSourceSettings.vue:466` | `#07c05f` | `#1f5eff` |
+| `frontend/src/components/EmbedInputField.vue:446` | `var(--embed-primary, #07c05f)` | fallback 改 `#1f5eff` |
+| `frontend/src/components/AgentEmbedChannelPanel.vue:494` | `WEKNORA_BRAND_COLOR = '#07C05F'` | 改 `'#1F5EFF'`（变量名不改） |
+| `frontend/public/weknora-widget.js:33` | `DEFAULT_COLOR = '#07C05F'` | 改 `'#1F5EFF'` |
+
+**图标资源同步换色**
+
+以下 26 个 SVG 内含品牌绿，已整体替换为蓝色版（`screenshot-1.svg` 同时把图中文字 `WeKnora` 改为「智源 zsource」）：
+
+`Frame3718.svg`、`agent-active.svg`、`agent-green.svg`、`artifact-green.svg`、`automation-green.svg`、`context-compaction.svg`、`download.svg`、`file-add-green.svg`、`file-add-icon.svg`、`integration-green.svg`、`organization-green.svg`、`prefixIcon-green.svg`、`screenshot-1~4.svg`、`search-green.svg`、`setting-green.svg`、`toolbox-green.svg`、`upload-mask.svg`、`upload.svg`、`user-green.svg`、`websearch-globe-green.svg`、`zhishiku-green.svg`、`zhishiku-thin.svg`、`ziliao.svg`
+
+**明确不改**
+
+- `--td-success-color-*`（语义成功色，绿色正确）
+- `frontend/src/views/chat/components/SandboxTerminal.vue:89-109` 的 `green/brightGreen`（终端 ANSI 语义色，改了反而不对）
+- `--td-success-color-light` 作为「成功/已启用」底色的用法（语义正确；仅登录页 4 处「借用成功色当品牌色」的样式已改为品牌色）
+
+**风险**：低-中。需要目测：浅色下 `brand-3` 作为 hover 的对比度、深色下按钮文字对比度、`brand-1` 作为浅底的文字可读性。
+
+**实施备注（2026-11-13）**
+
+- 调色板已按上表写入 `theme.css`（浅色 14 个变量 + 深色 14 个变量），已用脚本抽出变量复核。
+- 登录页额外把 4 处「借用成功色当品牌色」的样式（`.form-hint`、注册按钮 hover、`.feature-icon`、语言项选中态）从 `--td-success-color-light` 换成 `--td-brand-color-light`，避免蓝字压淡绿底。
+- 终端语义绿（`SandboxTerminal.vue`）与全局 `--td-success-*` 保持不变。
+- 连带失效的断言：`frontend/src/views/chat/components/SandboxTerminal.test.mjs` 仍在断言 `--td-brand-color-4: #07c05f`，按约定本轮不维护测试。
+
+---
+
+## ZS-04 登录页精简
+
+**改动位置**：`frontend/src/views/auth/Login.vue`
+
+1. 左侧 logo（`:99-101`）：`<a href="https://github.com/Tencent/WeKnora" target="_blank">` → `<div class="header-logo">`（保留 `cursor: pointer` 已有样式，去掉跳转与 `title`）。
+2. 右上「官网」区块（`:105-113`）整段删除。
+3. 右上「GitHub」区块（`:115-121`）整段删除。
+4. `languageOptions`（`:434-441`）只保留 `zh-CN`、`en-US` 两项，`shortLabel` 保持「中文 / EN」。
+5. 删除后无人使用的样式 `.header-link` 的 `svg` 规则可保留（无副作用，少改动优先）。
+
+**风险**：低。注意 `.header-links` 只剩语言切换，右对齐布局不受影响。
+
+**实施备注（2026-11-13）**
+
+- 已落地：`<div class="header-logo">`（不跳转）+ 删除官网/GitHub 两个 `<a>` + `languageOptions` 仅中英。
+- `.header-link` / `.language-switch` 样式保留，避免与上游样式结构产生冲突。
+
+---
+
+## ZS-05 用户菜单去掉「帮助与文档」「GitHub」
+
+**改动位置**：`frontend/src/components/UserMenu.vue`
+
+- 删除 `:129-138`（帮助与文档）与 `:139-149`（GitHub）两个 `.menu-item`。
+- 删除脚本中 `openDocs`（`:515-518`）、`openGithub`（`:521-524`）及仅它们使用的 `docsUrl` import（`:237`）。
+- `general.helpAndDocs`、`common.github*` 等 i18n 键保留（其它地方可能仍在用，且删键会触发 i18n 审计）。
+
+**风险**：低。「重新打开新手引导」按钮（头像旁的 help-circle）保留，属于本地引导，不是外链。
+
+**实施备注（2026-11-13）**
+
+- 删除两个菜单项及其上方的分隔线（避免连续两条分隔线）；非 Lite 模式仍保留「退出登录」前的分隔线。
+- 同步删除只服务于它们的 `openDocs` / `openGithub` 函数与 `docsUrl` import；`general.helpAndDocs`、`common.github*` 等 i18n 键保留不删。
+
+---
+
+## ZS-06 设置导航隐藏 Ollama / WeKnora Cloud
+
+**改动位置**：`frontend/src/views/settings/Settings.vue`
+
+- `navItems` 数组（`:374-401`）删除 `ollama`、`weknoracloud` 两项。
+- `navGroups` 中 `models_runtime` 组的 `pickItems(['models', 'ollama', 'weknoracloud'])` → `pickItems(['models'])`。
+- `<template>` 里 `currentSection === 'ollama'` / `'weknoracloud'` 的渲染分支与组件 import **保留**（改动最小；不可达代码无副作用，也方便后续恢复）。
+- `frontend/src/config/settingsAccess.ts` 中对应两行保留（仅权限映射，无 UI 影响）。
+
+**行为**：只是导航不再列出这两项；`?section=ollama` / `?section=weknoracloud` 深链或内部 `openSettings('ollama')` 调用仍能渲染原页面（模板分支保留），不会报错。正常使用中没有任何入口能到达它们。
+
+**风险**：低。前端不再调用 Ollama / Cloud 相关接口，因此 `.env` 里 `OLLAMA_OPTIONAL=false` 不会产生前端报错。
+
+**实施备注（2026-11-13）**
+
+- `navItems` 删除两项，`navGroups` 的 `models_runtime` 只保留 `models`；`ollama` / `weknoracloud` 的模板分支与组件 import 保留（不可达，方便未来恢复）。
+- `ModelEditorDialog.vue`、`ParserEngineSettings.vue` 中指向这两个 section 的「去配置」按钮未改：它们只在「选择 Ollama 本地模型」或「使用 Cloud Provider」时出现，本部署不会触及；保留模板分支后，即便触发也能正常打开对应页面。
+
+---
+
+## ZS-07 成员管理去掉「了解 RBAC」
+
+**改动位置**：`frontend/src/views/settings/TenantMembers.vue:154-165`
+
+- 删除 `<a class="doc-link" :href="docsUrl('tenantAuth')">…{{ $t('tenantMember.learnRbacGuide') }}…</a>`，保留 `sectionDescription` 文案。
+- `docsUrl` import（`:533`）若无其它引用则一并删除（该文件仅此一处使用）。
+- i18n 键 `tenantMember.learnRbacGuide` 保留不删。
+
+**风险**：低。
+
+**实施备注（2026-11-13）**
+
+- 已删除链接与 `docsUrl` import；`sectionDescription` 段落保留。
+
+---
+
+## ZS-08 IM 集成收敛为钉钉 + 企业微信
+
+**目标**：描述只提钉钉、企业微信；去掉「查看接入文档」；平台下拉只有钉钉（第一位）+ 企业微信。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `frontend/src/views/integrations/IntegrationSettingsSection.vue:9-17` | 删除 `<a :href="docsUrl('imIntegration')">…docLink…</a>`；`docsUrl` import（`:65`）若无其它引用则删除 |
+| `frontend/src/i18n/locales/zh-CN.ts` → `agentEditor.im.description` | 改为「将智能体接入钉钉、企业微信，成员可以直接在群里提问。」 |
+| `frontend/src/i18n/locales/en-US.ts` → `agentEditor.im.description` | 改为「Connect your agent to DingTalk and WeCom so members can ask questions in chat.」 |
+| `frontend/src/components/IMChannelPanel.vue:671-681` `platformOptions` | 改为 `[{ dingtalk }, { wecom }]`，钉钉在首位 |
+| `frontend/src/components/IMChannelPanel.vue:746,1027` 默认 `platform: 'wecom'` | 改为 `'dingtalk'`，与首位一致（`defaultChannelName('wecom')` 同步改 `'dingtalk'`） |
+
+**无需兼容旧渠道**：本项目从未部署，不存在其他平台的历史渠道记录，`platformOptions` 直接收敛为两项即可，不需要为「已存在的其他平台」做特殊处理。
+
+**不改**：后端 `internal/im/*` 的平台枚举与鉴权逻辑（继续支持，前端只是不暴露入口）。
+
+**风险**：中。上游若新增平台，需要重新确认这里的两项；`platformOptions` 是唯一的入口收敛点，改动面很小。
+
+**实施备注（2026-11-13）**
+
+- `platformOptions` 已收敛为钉钉（首位）、企业微信；新建弹窗默认平台与默认渠道名同步改为钉钉。
+- `PLATFORM_LOGO` 映射与其他平台的凭据表单保持原样（不再可达，但避免大范围删代码）。
+- 该页描述与「查看接入文档」链接已按上表处理；`agentEditor.im.docLink` 等 i18n 键保留不删。
+
+---
+
+## ZS-09 API 集成删除「API 文档」区块
+
+**改动位置**：`frontend/src/views/integrations/ApiIntegrationSettings.vue`
+
+- 删除模板 `:78-89` 的 `<div class="row row--doc">…</div>`。
+- 删除 `openApiDoc()`（`:1434-1436`）与 `docsUrl` import（`:705`）。
+- 样式 `.row--doc`（`:1782-1784`）可保留。
+
+**保留**：Base URL、API Key 管理、Principal 模式、签名示例、Playground 全部保留。
+
+**实施备注（2026-11-13）**
+
+- 已删除 `row--doc` 区块、`openApiDoc()` 与 `docsUrl` import；`.row--doc` 样式保留（无副作用）。
+
+**风险**：低。
+
+---
+
+## ZS-10 工具箱移除「浏览器连接」
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `frontend/src/config/toolbox.ts:22-25` | 删除 `browserconnection` 项 |
+| `frontend/src/config/settingsAccess.ts:27` | 删除 `browserconnection: 'viewer'`（`Record<string, …>` 不影响类型，但保持表与实际一致） |
+| `frontend/src/views/toolbox/Toolbox.vue:29-37,49,63,74,78,84,98-102,120` | 删除 `browserconnection` 的分支、`BrowserConnectionSettings` import/渲染、`BrowserIcon` import、`useBrowserConnectionStore` 与 `browserStatus`、`summaries` 中的 `browserconnection` |
+| `frontend/src/components/menu.vue:107-118,281-282,337-345` | 删除侧栏 toolbox 预览里的浏览器分支、`BrowserIcon` / `useBrowserConnectionStore` / `browserStackStatus` 与相关 watch（`TOOLBOX_ITEMS` 不含该项后这段已不可达，删掉可避免类型报错） |
+
+**旧链接处理**：`/platform/toolbox/browserconnection` 不在 `TOOLBOX_ITEMS` 里，`selectedItem` 为空，既有的 `watch([selectedItem, visibleItems])` 会自动 `router.replace` 到第一个可见工具（通常是技能），不会停在空态。
+
+**连带影响（可接受）**
+
+- `frontend/src/config/toolbox.test.ts` 里「三项工具」的断言会失败 → 本项目不投入测试维护，仅记录在此。
+- `frontend/src/views/settings/BrowserConnectionSettings.vue` 与 `stores/browserConnection.ts` **保留不删**（存储层仍被聊天里的本地浏览器按钮使用；删文件会扩大冲突面）。
+- 聊天里指向该设置页的两个入口一并移除：`Input-field.vue` 的「打开设置」链接（离线时只提示，不再跳转）、`BrowserTaskPreview.vue` 的「浏览器连接设置」按钮。
+
+**风险**：中（涉及联合类型 `ToolboxSection`、`Record<ToolboxSection, …>` 与多处组件引用，漏删会导致 `vite build` 失败）。
+
+**实施备注（2026-11-13）**
+
+- `TOOLBOX_ITEMS` 只剩 `skills`、`mcp`；`settingsAccess` 表同步删除该项。
+- `Toolbox.vue` 删除浏览器分支、`BrowserIcon` / `BrowserConnectionSettings` / `useBrowserConnectionStore` 与 `browserStatus`、`summaries.browserconnection`。
+- `menu.vue` 侧栏工具箱预览删除浏览器图标与状态点，`browserStackStatus` / `useBrowserConnectionStore` / 相关 watch 一并删除。
+- 全仓已无 `'browserconnection'` 的运行时引用（仅剩测试文件）。
+
+---
+
+## ZS-11 语言选项全局收敛为 zh-CN / en-US
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `frontend/src/views/settings/GeneralSettings.vue:22-27` | `t-select` 只保留 `zh-CN`、`en-US` 两个 `t-option` |
+
+**不改**：`i18n/locales/*` 其余 4 个语言文件与 `App.vue` 的 TDesign locale 映射（保留能力，不暴露入口）。
+
+**可选项（本次不做）**：`IMChannelPanel.vue`、`AgentEmbedChannelPanel.vue` 里的「回复语言 / 默认语言」下拉仍列 6 种——它们影响的是机器人回复语言，不是界面语言，保留更合理。
+
+**实施备注（2026-11-13）**
+
+- `GeneralSettings.vue` 只保留 `zh-CN` / `en-US` 两个选项。
+- 其余 4 个语言文件与 `SUPPORTED_LOCALES` 定义未动，保留后续恢复能力。
+
+---
+
+## ZS-12 后端对外文案品牌化 + 提示词中文化
+
+**目标**：模型/机器人不再自称 WeKnora；提示词由英文改为通顺中文，涉及公司主体的表述改为「产品研发部」。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `config/prompt_templates/*.yaml`（12 个文件、40 个模板） | `content` 与 `user` 提示全量中文化：系统提示 6、意图 7、兜底 5、Agent persona 8、上下文 4、改写 3、图谱 2，以及知识库描述 / 文档画像 / 问题生成 / 会话标题 / 关键词抽取各 1 |
+| `config/prompt_templates/system_prompt.yaml`、`agent_system_prompt.yaml` | `You are WeKnora … developed by Tencent` → 「你是智源，一个由产品研发部研发的…」；`WeKnora Assistant/Analyst/Researcher/Fixer/Installer` → 「智源…」 |
+| `config/builtin_agents.yaml` | 内置助手 5 语种 `name` / `description` 改为智源 / ZSource |
+
+| `internal/handler/memory.go`、`internal/browserskill/authorization.go` | 下载文件名 `weknora-memories.json` / `browser-skill-weknora.zip` → `zsource-*` |
+| `internal/application/service/automation.go`、`internal/mcpserver/tools_ask.go`、`internal/handler/session/host_approval_mode.go`、`internal/handler/sandbox_check.go`、`internal/im/service.go` | 用户可见错误/提示文案改「智源 / ZSource」 |
+| `internal/mcpserver/server.go`、`cmd/server/main.go` | MCP 服务说明、Swagger 标题/描述/联系人改名 |
+
+**翻译与改写原则**
+
+- 只改 `content`、`name`、`description` 的文本；`id`、`mode`、`has_knowledge_base`、`has_web_search`、`default` 等结构字段一律不动，`id: "weknora_assistant"` 是 DB 引用键，**必须保留**。
+- 占位符 `{{language}}` / `{{current_time}}` / `{{kb_documents}}` / `{{query}}` 原样保留。
+- 工具名、路径、命令、环境变量、`<role>` / `<workflow>` / `<isolation>` 等结构标签保持原样（如 `search_weknora_docs`、`read_weknora_doc`、`.weknora/requirements.json`、`SKILL.md`、`sys.path`、`uv pip install`）。
+- 机器可读的枚举与字段名保持英文：意图枚举（`greeting` / `kb_search` / `follow_up` …）、实体类型 `EntityTypes`（Person / Organization / …）、JSON 字段名（`summary` / `gist` / `topics` / `source` / `target` / `strength` …）。
+- 公司/团队主体表述（原 `developed by Tencent`）统一改为「产品研发部」；`Tencent/WeKnora` 的 import 路径与仓库地址不动。
+
+**生效条件**
+
+1. 提示词与 `builtin_agents.yaml` 都打包在 app 镜像里，docker-compose 只挂载 `config/config.yaml`，因此**必须 `docker compose build app` 重新构建**，改宿主机文件不生效。
+2. 提示词遵循「显式文本优先」：DB 中已自定义过提示词的空间不会被 YAML 覆盖。本项目为新部署、无存量数据，不存在该问题。
+3. `ZSource Cloud` 仍指向腾讯真实服务地址 `https://weknora.weixin.qq.com`，本部署不使用该 Provider，仅改展示名。
+
+**不改**：`github.com/Tencent/WeKnora` import 路径、`weknoracloud` Provider ID、`weknora-ok` 探测标记、`WEKNORA_*` 环境变量、`serverName = "weknora"`、`service_name: "WeKnora"`（前端 `ToolApprovalCard` 依赖它判断工具展示）。
+
+**风险**：中（`config/prompt_templates/*` 与 `config/builtin_agents.yaml` 是上游高频改动区，升级时冲突面较大；但都是纯文本，没有数据/接口风险）。
+
+**实施备注（2026-11-13）**
+
+- 12 个提示词文件、40 个模板已全量中文化，用 Python `yaml.safe_load` 校验通过；模板 `id` 与占位符集合（`{{language}}` / `{{query}}` / `{{contexts}}` 等）与改动前完全一致。
+- `builtin_agents.yaml` 仍为 7 个内置智能体，`id`、`system_prompt_id`、`config` 未动。
+- 后台文案统一使用「智源 / ZSource」，未改成「产品研发部」（该处指代产品本身，不是研发主体）。
+- 共改动 9 个 Go 文件、13 个 YAML。
+
+---
+
+## ZS-13 隐藏网页嵌入 / CLI / Chrome 插件 / Claw Skill / 网络搜索入口
+
+**目标**：设置里不再出现「网页嵌入」「CLI」「Chrome 插件」「Claw Skill」「网络搜索」五项。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `frontend/src/config/integrations.ts` | `INTEGRATION_PREVIEW_ITEMS` 只保留 `im`、`api`、`mcpserver`；**`INTEGRATION_TABS` 不动**（路由别名与深链仍可用） |
+| `frontend/src/views/settings/Settings.vue` | `navItems` 删除 `websearch`；`navGroups` 的 `data_extensions` 只保留 `vectorstore / parser / storage / sandbox` |
+| `frontend/src/views/agent/AgentEditorModal.vue` | 集成状态行删除「网页嵌入 · n」入口；`loadAgentIntegrationCounts` 只查 IM 渠道，不再调用 `listEmbedChannels`；左侧导航删除「网络搜索」项（`navItems` 与 `navGroups` 同步），配置区块保留但不可达 |
+| `frontend/src/components/AgentCreateContextualGuide.vue` | 删除指向 `agent-editor-nav-websearch` 的引导步骤（否则新手指引会在缺失目标上重试约 1.4s 再跳过） |
+| `frontend/src/components/Input-field.vue` | 删除聊天输入框的网络搜索按钮（模板、`toggleWebSearch`、`showWebSearchButton` / `isWebSearchEnabled` / `isWebSearchDisabledByAgent` / `isWebSearchEnabledByAgent` 及 `.websearch-btn`、`.websearch-icon` 样式）；保留 `loadWebSearchConfig` 的数据预取与「未配置则关闭开关」的兜底 |
+
+**行为**
+
+- 设置左侧导航的「发布集成」只剩 IM 集成、API 集成、MCP 服务。
+- 智能体编辑器的集成状态行只剩「IM 集成 · n」；左侧导航不再有「网络搜索」，新建引导也不再指向它。
+- 聊天输入框不再有网络搜索按钮（数据层的 provider 预取与开关兜底保留）。
+- 访客侧 `EmbedInputField.vue` 的 `embed-websearch-btn` **未改**：它只在网页嵌入渠道内出现，而该渠道入口已隐藏，正常使用不会触达。
+- 智能体编辑器左侧「网络搜索」入口移除，新建智能体的引导也不再经过该页。
+- `?section=integration-embed`、`integration-cli`、`integration-chrome`、`integration-claw`、`websearch` 深链仍能打开原页面（模板分支保留），不会报错。
+- `frontend/src/views/agent/AgentList.vue` 里 `?section=embed` 的历史跳转映射保留未改（仅旧链接兼容，正常入口已不存在）。
+
+**不改**：`INTEGRATION_TABS`、`INTEGRATION_TAB_CAPABILITY`、`IntegrationSettingsSection.vue` 的各 tab 分支，以及对应 i18n 键。
+
+**风险**：低-中。上游若新增集成 tab，只需决定是否加入 `INTEGRATION_PREVIEW_ITEMS`；`Settings.vue` 的 `data_extensions` 与 `navItems` 需保持一致。

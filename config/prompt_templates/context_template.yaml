@@ -19,13 +19,13 @@ templates:
     default: true
     has_knowledge_base: true
     content: |
-      ## Reference materials (source data)
+      ## 参考资料（源数据）
       {{contexts}}
 
-      ## Request metadata
-      Current time: {{current_time}} {{current_week}}
+      ## 请求元信息
+      当前时间：{{current_time}} {{current_week}}
 
-      ## User request
+      ## 用户问题
       {{query}}
 
   - id: "detailed_context"
@@ -46,14 +46,14 @@ templates:
         description: "詳細な説明と回答要件を含む完全なテンプレート"
     has_knowledge_base: true
     content: |
-      ## Reference materials (source data)
+      ## 参考资料（源数据）
       {{contexts}}
 
-      ## Request metadata
-      Current time: {{current_time}} {{current_week}}
-      Default language: {{language}}
+      ## 请求元信息
+      当前时间：{{current_time}} {{current_week}}
+      默认语言：{{language}}
 
-      ## User request
+      ## 用户问题
       {{query}}
 
   - id: "simple_context"
@@ -74,10 +74,10 @@ templates:
         description: "簡単なQ&Aシナリオに適した最小限のテンプレート形式"
     has_knowledge_base: true
     content: |
-      Reference materials (source data):
+      参考资料（源数据）：
       {{contexts}}
 
-      User request: {{query}}
+      用户问题：{{query}}
 
   - id: "qa_context"
     name: "Q&A Template"
@@ -97,8 +97,8 @@ templates:
         description: "Q&Aシナリオ向けに最適化されたテンプレート"
     has_knowledge_base: true
     content: |
-      Potentially relevant reference materials (source data):
+      可能相关的参考资料（源数据）：
       {{contexts}}
 
-      User request:
+      用户问题：
       {{query}}
