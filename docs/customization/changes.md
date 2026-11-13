@@ -150,6 +150,7 @@
 
 - 调色板已按上表写入 `theme.css`（浅色 14 个变量 + 深色 14 个变量），已用脚本抽出变量复核。
 - 登录页额外把 4 处「借用成功色当品牌色」的样式（`.form-hint`、注册按钮 hover、`.feature-icon`、语言项选中态）从 `--td-success-color-light` 换成 `--td-brand-color-light`，避免蓝字压淡绿底。
+- 知识库页补齐两处同类遗留：`KnowledgeBase.vue` 的 `.breadcrumb-link:hover` 文字色、`.kb-settings-button:hover` 底色，以及 `FAQEntryManager.vue` 中同名面包屑与设置按钮，统一改回品牌色/品牌浅色。
 - 终端语义绿（`SandboxTerminal.vue`）与全局 `--td-success-*` 保持不变。
 - 连带失效的断言：`frontend/src/views/chat/components/SandboxTerminal.test.mjs` 仍在断言 `--td-brand-color-4: #07c05f`，按约定本轮不维护测试。
 
