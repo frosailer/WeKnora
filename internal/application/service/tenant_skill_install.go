@@ -46,7 +46,7 @@ const (
 	// skillSeedArchivePath is the single remote write used to land a skill's
 	// files. Writing each file with MakeDir+WriteFile is two round trips per
 	// entry, which is why a 50-file skill crawled through "seeding 12/56".
-	skillSeedArchivePath = sandbox.SkillsImageRoot + "/.weknora-seed.tar"
+	skillSeedArchivePath = sandbox.SkillsImageRoot + "/.zsource-seed.tar"
 
 	// skillInstallVerifyRounds bounds the installer conversation.
 	//
@@ -1841,7 +1841,7 @@ func currentSnapshotID(cfgEntity *types.TenantSandboxConfigEntity) string {
 }
 
 func skillSnapshotNamePrefix(tenantID uint64, configID string) string {
-	return fmt.Sprintf("weknora-sk-t%d-%s", tenantID, compactConfigID(configID))
+	return fmt.Sprintf("zsource-sk-t%d-%s", tenantID, compactConfigID(configID))
 }
 
 // nextSnapshotGeneration is one past both the live pointer and every ledger
@@ -1888,7 +1888,7 @@ func compactConfigID(id string) string {
 	return strings.ToLower(strings.ReplaceAll(strings.TrimSpace(id), "-", ""))
 }
 
-// weknoraSkillSnapshotName pulls the weknora-sk-… token out of a provider
+// weknoraSkillSnapshotName pulls the zsource-sk-… token out of a provider
 // listing. Cube and E2B echo it in Names; Docker embeds it in the image tag.
 func weknoraSkillSnapshotName(raw string) string {
 	s := strings.TrimSpace(raw)
@@ -1899,7 +1899,7 @@ func weknoraSkillSnapshotName(raw string) string {
 	if cut := strings.IndexByte(s, ':'); cut >= 0 {
 		s = s[:cut]
 	}
-	if strings.HasPrefix(s, "weknora-sk-") {
+	if strings.HasPrefix(s, "zsource-sk-") {
 		return s
 	}
 	return ""
@@ -1940,10 +1940,10 @@ func snapshotBelongsToOtherConfig(snap sandbox.RemoteSnapshotRef, prefix string)
 		if strings.HasPrefix(name, needle) {
 			return false
 		}
-		// New-format names are weknora-sk-t<tenant>-<config>-gN. Legacy
-		// weknora-sk-<short>-gN names are left alone so a row written before
-		// the prefix existed can still be matched.
-		rest := strings.TrimPrefix(name, "weknora-sk-")
+		// New-format names are zsource-sk-t<tenant>-<config>-gN. Older
+		// zsource-sk-<short>-gN names are left alone so a row written before
+		// the prefix carried the tenant can still be matched.
+		rest := strings.TrimPrefix(name, "zsource-sk-")
 		if len(rest) > 1 && rest[0] == 't' && rest[1] >= '0' && rest[1] <= '9' {
 			sawForeign = true
 		}
@@ -1958,7 +1958,7 @@ func buildInstallPrompt(skillDir string, bundle *SkillBundle, tools map[string]s
 		skillMD = string(bundle.Files["SKILL.md"])
 		requirementsPath = sandbox.SkillRequirementsPath(bundle.Name)
 	}
-	return fmt.Sprintf(`Install this WeKnora skill into the sandbox image.
+	return fmt.Sprintf(`Install this ZSource skill into the sandbox image.
 
 Skill directory: %s
 %s

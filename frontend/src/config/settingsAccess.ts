@@ -22,7 +22,6 @@ export const SETTINGS_SECTION_MIN_ROLE: Record<string, SettingsRoleKey> = {
   // that config boots. Same Admin+ bar as the sandbox editor itself.
   skills: 'admin',
   mcp: 'admin',
-  system: 'viewer',
   userprofile: 'viewer',
   tenant: 'viewer',
   members: 'viewer',
@@ -47,6 +46,8 @@ export const SETTINGS_MANAGEMENT_SHORTCUT_MIN_ROLE = {
 } as const satisfies Record<string, SettingsRoleKey>
 
 export const SYSTEM_ADMIN_SETTINGS_SECTIONS = new Set([
+  // 版本信息与「系统管理」同级：只有系统管理员能看到（含平台版本、组件状态）。
+  'system',
   'system-global',
   'model-catalog',
   'runtime-queues',

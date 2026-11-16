@@ -26,7 +26,7 @@ set -u
 # as fd 7/8/9 below — websockify died exactly this way in start-desktop.sh).
 cd /
 
-SEATS_DIR="${WK_SEATS_DIR:-/var/lib/weknora/browser/.seats}"
+SEATS_DIR="${WK_SEATS_DIR:-/var/lib/zsource/browser/.seats}"
 RUN_DIR="${WK_RUN_DIR:-/run/desktop}"
 TOKENS_DIR="${WK_TOKENS_DIR:-$RUN_DIR/tokens.d}"
 ROOTS_DIR="${WK_BROWSER_ROOTS_DIR:-$RUN_DIR/browser-roots}"

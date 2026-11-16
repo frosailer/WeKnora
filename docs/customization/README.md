@@ -58,12 +58,14 @@ docs/customization/
 | ZS-17 | 界面文案微调（MCP Server 副标题改为 ZEngine） | `i18n/locales/zh-CN.ts`、`en-US.ts` | 低 | 已实施 |
 | ZS-18 | 知识库设置精简（移除图谱引导、数据源只留钉钉/GitLab） | `GraphSettings.vue`、`DataSourceEditorDialog.vue` | 低 | 已实施 |
 | ZS-19 | 镜像/容器改名 `jsnx/zsource-*` | `docker-compose.yml`、`Makefile`、`scripts/build_images.sh`、`internal/sandbox/sandbox.go`、`SandboxConfigEditorDrawer.vue` | 低（需重建镜像与容器） | 已实施 |
+| ZS-20 | 技能安装 / 沙箱内部标识去 weknora | `internal/sandbox/*`、`tenant_skill_install.go`、`tenant_skill_runtime_verify.go`、`agent/tools/*`、`docker/Dockerfile.sandbox`、`docker/scripts/*`、i18n ×2 | 中（沙箱路径与标签） | 已实施 |
+| ZS-21 | 版本信息仅系统管理员可见 | `frontend/src/config/settingsAccess.ts` | 低 | 已实施 |
 
 ## 4.1 已确认的决策（2026-11-13）
 
 | 决策点 | 结论 |
 | --- | --- |
-| 实施范围 | 全部已实施（ZS-01 ~ ZS-19） |
+| 实施范围 | 全部已实施（ZS-01 ~ ZS-21） |
 | 账号体系 | 用户名 + 密码登录；注册与成员查找用手机号（复用 `users.email` 列，零 DDL） |
 | 模型厂商 | 厂商下拉只保留「自定义 (OpenAI 兼容接口)」，其余厂商不注册 |
 | 全员可见模型 | 系统管理员创建模型时可勾选「全员可见」（`is_builtin=true`）；编辑模型不改 `managed_by` |
@@ -109,6 +111,15 @@ docs/customization/
 - `Makefile`、`scripts/build_images.sh`（构建标签）
 - `internal/sandbox/sandbox.go`（沙箱默认镜像）
 - `frontend/src/components/SandboxConfigEditorDrawer.vue`（默认镜像 + 新建默认 Docker 后端）
+
+**沙箱 / 技能标识（ZS-20）**
+
+- `internal/application/service/tenant_skill_{install,runtime_verify,progress,service,steer}.go`（安装提示词与 `.zsource/` 路径）
+- `internal/sandbox/*`（目录常量、快照命名、容器标签、进程 argv、活跃度标记）
+- `internal/agent/{prompts.go,tools/*}`（提示词里的路径）
+- `docker/Dockerfile.sandbox`、`docker/sandbox-pty-prompt.sh`、`docker/scripts/*`（镜像内路径与脚本）
+
+桌面 / Lite 宿主模式、`docker/Dockerfile.app`、CLI 均保持上游，不在 ZS-20 范围。
 - `frontend/src/components/UserMenu.vue`（去掉「帮助与文档」「GitHub」）
 - `frontend/src/views/settings/TenantMembers.vue`（去掉「了解 RBAC」）
 - `frontend/src/components/IMChannelPanel.vue`（平台只留钉钉 / 企业微信，钉钉首位）
@@ -152,7 +163,7 @@ docs/customization/
 
 ## 5.1 改动面评估
 
-共 **115 个文件**（前端 73、后端 Go 22、YAML 13、部署脚本 3、变更文档 4）。逻辑改动集中在 6 处入口裁剪（纯删除，不新增分支）和 1 条深色模式 logo 反色规则；其余全部是字符串 / 颜色 / 资源替换。
+共 **145 个文件**（前端 73、后端 Go 41、YAML 13、部署与脚本 14、变更文档 4）。逻辑改动集中在 6 处入口裁剪（纯删除，不新增分支）和 1 条深色模式 logo 反色规则；其余全部是字符串 / 颜色 / 资源替换。
 
 | 类别 | 文件 | 是否必需 | 上游冲突面 | 可再压缩吗 |
 | --- | --- | --- | --- | --- |
@@ -206,11 +217,14 @@ go build ./...
 - [ ] 设置 → IM 集成：描述只提钉钉/企业微信，无「查看接入文档」，平台下拉只有钉钉（首位）+ 企业微信
 - [ ] 设置 → API 集成：无「API 文档」区块，其余 API Key 功能正常
 - [ ] 工具箱：只剩技能 / MCP；浏览器连接旧链接不报错
+- [ ] 对话输入框（选完智能体后）不再出现「本机浏览器」图标及 BrowserSkill 提示
 - [ ] 浏览器控制台无新增报错，前端 network 无 4xx/5xx 激增
 - [ ] 设置 → 模型管理：无「查看内置模型管理指南」、无「模型目录」入口；添加模型时厂商下拉只有「自定义 (OpenAI 兼容接口)」，模型名称为纯文本输入且无提示字
 - [ ] 设置 → 系统管理：无「模型目录」菜单
+- [ ] 设置 → 平台 → 版本信息：非系统管理员不可见（导航项隐藏、深链显示无权限）
 - [ ] `docker images` / `docker ps` 中的本产品镜像与容器均为 `jsnx/zsource-*` / `ZSource-*`
 - [ ] 设置 → 沙箱后端 → 添加配置：默认类型为 Docker
+- [ ] 安装技能时进度文案不再出现 WeKnora；提示词里的路径为 `/opt/zsource/...` 与 `.zsource/...`
 - [ ] 知识库设置 → 知识图谱：无「如何启用知识图谱？」按钮
 - [ ] 知识库设置 → 数据源：新建时只有钉钉文档 / GitLab 两个连接器
 - [ ] 设置 → 解析引擎：无 MinerU Cloud / PaddleOCR-VL Cloud / 智源云

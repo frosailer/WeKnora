@@ -13,6 +13,8 @@
 | 2026-11-15 | ZS-17 | MCP Server 副标题改为「供 ZEngine 直接连接」。 |
 | 2026-11-15 | ZS-18 | 知识库设置：移除「如何启用知识图谱？」；数据源只保留钉钉文档与 GitLab。 |
 | 2026-11-16 | ZS-19 | 镜像/容器改名 `jsnx/zsource-*`；沙箱默认镜像与前端默认后端同步。 |
+| 2026-11-16 | ZS-20 | 技能安装与沙箱内部标识去 WeKnora：提示词、目录、快照、标签、进程名统一 zsource。 |
+| 2026-11-16 | ZS-21 | 设置 → 平台 → 版本信息改为仅系统管理员可见。 |
 
 ---
 
@@ -294,7 +296,7 @@
 **连带影响（可接受）**
 
 - `frontend/src/config/toolbox.test.ts` 里「三项工具」的断言会失败 → 本项目不投入测试维护，仅记录在此。
-- `frontend/src/views/settings/BrowserConnectionSettings.vue` 与 `stores/browserConnection.ts` **保留不删**（存储层仍被聊天里的本地浏览器按钮使用；删文件会扩大冲突面）。
+- `frontend/src/views/settings/BrowserConnectionSettings.vue` 与 `stores/browserConnection.ts` **保留不删**（`BrowserTaskPreview` 与输入框的状态轮询仍在用；删文件会扩大冲突面）。
 - 聊天里指向该设置页的两个入口一并移除：`Input-field.vue` 的「打开设置」链接（离线时只提示，不再跳转）、`BrowserTaskPreview.vue` 的「浏览器连接设置」按钮。
 
 **风险**：中（涉及联合类型 `ToolboxSection`、`Record<ToolboxSection, …>` 与多处组件引用，漏删会导致 `vite build` 失败）。
@@ -305,6 +307,7 @@
 - `Toolbox.vue` 删除浏览器分支、`BrowserIcon` / `BrowserConnectionSettings` / `useBrowserConnectionStore` 与 `browserStatus`、`summaries.browserconnection`。
 - `menu.vue` 侧栏工具箱预览删除浏览器图标与状态点，`browserStackStatus` / `useBrowserConnectionStore` / 相关 watch 一并删除。
 - 全仓已无 `'browserconnection'` 的运行时引用（仅剩测试文件）。
+- 补齐遗漏：`Input-field.vue` 工具栏里的「本机浏览器」按钮（`browser-source-btn` + tooltip「在工具箱中连接 BrowserSkill…」）删除，连带 `browserSourceUnavailableHint`、`toggleBrowserSource`、`BrowserIcon` import 与 `.browser-source-btn` / `.browser-source-tooltip` 样式。
 
 ---
 
@@ -557,3 +560,66 @@
 - **未改**：`WeKnora-network` 网络名、SearXNG 的 `INSTANCE_NAME=weknora-searxng` 与默认 secret、`.github/workflows/docker-image.yml`（不用于本部署发布）、`WEKNORA_*` 环境变量、`mcp` 服务的自动镜像名（`weknora-mcp`，只在 `docker images` 里可见，不影响运行）。
 
 **风险**：低（部署命名；需要重建镜像与容器）。
+
+---
+
+## ZS-20 沙箱 / 技能安装去除 WeKnora 标识
+
+**目标**：技能安装过程中界面不再出现 WeKnora 文案与 `weknora` 路径；沙箱内目录、进程名、快照命名、容器标签统一为 `zsource`。
+
+**改动位置**
+
+| 分组 | 文件 | 改法 |
+| --- | --- | --- |
+| 安装提示词 | `internal/application/service/tenant_skill_install.go` | `Install this WeKnora skill into the sandbox image.` → `Install this ZSource skill …` |
+| 技能路径 | `internal/sandbox/workspace/layout.go` | `/opt/weknora/tenant/skills` → `/opt/zsource/tenant/skills`；`/var/lib/weknora/*` → `/var/lib/zsource/*` |
+| 技能路径 | `internal/sandbox/skill_paths.go`、`tenant_skill_runtime_verify.go`、`internal/agent/tools/skill_file.go` | `.weknora/requirements.json` / `.weknora/bin` / `.weknora/install-report.json` → `.zsource/*`；`skillShellArgv0 = "zsource-skill"` |
+| 快照与模板 | `internal/sandbox/docker_snapshot.go`、`template_catalog.go` | 快照命名空间 `zsource-skill` / `zsource-fork`；commit 信息 `zsource skill snapshot` / `zsource fork snapshot`；模板名 `zsource` / `zsource-desktop` |
+| 技能快照镜像名 | `internal/application/service/tenant_skill_install.go` | 每次安装生成的 tag 由 `weknora-sk-t<tenant>-<config>-gN` 改为 `zsource-sk-…`：只需改 `skillSnapshotNamePrefix()` 的格式串，以及 `strings.HasPrefix/TrimPrefix` 两处解析（不改解析就认不回自己建的快照）。否则 `docker ps` 会显示 `zsource-skill/weknora-sk-…` 这种半新半旧的镜像名 |
+| 容器标签与标记 | `docker_engine.go`、`docker_idle_sweeper.go`、`docker_template_catalog.go`、`docker_remote_client.go`、`shell_job_scripts.go` | `com.weknora.sandbox.*` → `com.zsource.sandbox.*`；活跃度标记 `/var/lib/zsource-sandbox-activity`（含检测脚本同步） |
+| 进程标识 | `docker_remote_client.go`、`docker_terminal.go`、`sandbox.go` | 进程 argv `zsource-exec` / `zsource-write` / `zsource-terminate`；`DesktopBasicAuthUser = "zsource"`；沙箱内 git 提交者 `agent@zsource.local` |
+| 沙箱镜像 | `docker/Dockerfile.sandbox`、`docker/sandbox-pty-prompt.sh`、`docker/scripts/*` | `/etc/zsource`、`/usr/local/lib/zsource`、`/var/lib/zsource`、`zz-zsource-prompt.sh`、Chrome 策略 `zsource.json`、pty 函数 `zsource_set_pty_prompt`、`--auth-source zsource:` |
+| 其它可见文案 | `tenant_skill_install.go`（`.zsource-seed.tar`）、`SandboxConfigEditorDrawer.vue`（TLS 证书路径 placeholder）、i18n ×2（Webhook 示例 URL、对象存储路径前缀示例） | 示例中的 `weknora` 改为 `zsource` |
+| 前端 | `i18n/locales/zh-CN.ts`、`en-US.ts` | SystemInfo 版本说明改为 `zsource-app` / `zsource-ui` / `zsource-docreader`（只改中英两个语言文件） |
+
+**未改（内部标识，界面不可见）**
+
+- `WEKNORA_*` 环境变量（`WEKNORA_SKILL_OUTPUT_DIR`、`WEKNORA_BROWSER_ROOT`、`WEKNORA_SESSION_INPUT_DIR` 等，技能与 SDK 依赖）；
+- Redis key `weknora:sandbox:*`、技能锁 key `weknora-skill-{install,image-lock,steer-lock}:*`、远端会话 metadata key `weknora_*`；
+- `github.com/Tencent/WeKnora` import、`WeKnoraCloud` 类型/接口名、`X-WeKnora-Signature`、JWT `aud=weknora`；
+- Go 单测与 `docker/scripts/tests/*` 仍引用旧路径（按约定不维护）。
+- 桌面 / 本地宿主模式：`internal/localsandbox/*`、`cmd/desktop/*`、`internal/container/sandbox_host.go`、`background_shell_desktop.go`、`tenant_skill_host.go`、`docker/scripts/start-desktop.sh` 全部保持上游（不在本部署范围）；
+- **app 镜像未改**：`docker/Dockerfile.app` 保持上游（`/opt/weknora/browserskill`、二进制名 `WeKnora`）；
+- 浏览器技能功能已隐藏，相关脚本仅随沙箱镜像目录统一路径，未做额外适配；
+- CLI 的 `.weknora/project.yaml`；
+- 调试转储目录 `~/.weknora/investigate/llm-stream`（`WEKNORA_LLM_STREAM_RAW_DUMP` 开启时才写）；
+- app 二进制名 `WeKnora` 与浏览器技能包文件名 `browser-skill-weknora-0.4.1.zip`（下载名已在代码里改为 `browser-skill-zsource.zip`）；
+- `scripts/build-anydoc-lib.sh` 的构建标记 `.weknora-patched`（仅构建期使用）。
+
+**生效条件与影响**
+
+- 需要重建 **app** 与 **sandbox** 镜像；旧快照（`weknora-skill` / `weknora-fork`）与旧沙箱会话不再复用。
+- 已安装技能目录由 `.weknora/` 变为 `.zsource/`，需重装技能或重建沙箱镜像。
+- `WEKNORA_*` 环境名未改，技能脚本读取这些变量的逻辑不受影响。
+
+**风险**：中（沙箱内路径/标签改名，漏改会表现为安装校验读不到 `requirements.json`，或容器标签查询不到）。
+
+---
+
+## ZS-21 版本信息仅系统管理员可见
+
+**目标**：设置 → 平台 → 版本信息与「系统管理」同级，只有系统管理员能看到。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `frontend/src/config/settingsAccess.ts` | `SYSTEM_ADMIN_SETTINGS_SECTIONS` 增加 `'system'`；从 `SETTINGS_SECTION_MIN_ROLE` 移除 `system: 'viewer'` |
+
+**行为**
+
+- `Settings.vue` 的 `canSeeSection()` 先匹配系统管理员集合（且不做 `canAccessAllTenants` bypass），因此：普通成员/租户管理员看不到导航项，深链 `?section=system` 显示角色受限提示——与「系统管理」各页完全一致。
+- 「平台」分组下只有该项，非系统管理员时整个分组消失。
+- 后端 `/system/info` 接口权限未调整（仍按登录态返回），本次只做前端可见性。
+
+**风险**：低（纯前端导航与访问控制）。
