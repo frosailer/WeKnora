@@ -331,9 +331,10 @@ type UpdateOrganizationRequest struct {
 	MemberLimit            *int    `json:"member_limit"`              // max members; 0=unlimited
 }
 
-// AddMemberRequest represents a request to add a member to an organization
+// AddMemberRequest represents a request to add a member to an organization.
+// Email is reused to carry the phone number (11 digits) in this deployment.
 type AddMemberRequest struct {
-	Email string        `json:"email" binding:"required,email"`
+	Email string        `json:"email" binding:"required,len=11,numeric"`
 	Role  OrgMemberRole `json:"role" binding:"required"`
 }
 

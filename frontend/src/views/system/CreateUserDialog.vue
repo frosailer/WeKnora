@@ -161,9 +161,10 @@ const rules = computed<Record<string, FormRule[]>>(() => ({
     { required: true, message: t('system.globalSettings.createUser.validation.usernameRequired'), trigger: 'blur' },
     { min: 2, max: 50, message: t('system.globalSettings.createUser.validation.usernameLength'), trigger: 'blur' },
   ],
+  // 复用 email 字段承载手机号
   email: [
     { required: true, message: t('system.globalSettings.createUser.validation.emailRequired'), trigger: 'blur' },
-    { email: true, message: t('system.globalSettings.createUser.validation.emailInvalid'), trigger: 'blur' },
+    { pattern: /^1[3-9]\d{9}$/, message: t('system.globalSettings.createUser.validation.emailInvalid'), trigger: 'blur' },
   ],
   newPassword: newPasswordRules(t, complexPasswordEnabled.value),
   confirmPassword: [

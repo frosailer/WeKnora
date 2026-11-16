@@ -61,7 +61,8 @@ func NewTenantInvitationHandler(
 // User row before delegating to the service. The optional Message is
 // surfaced in the invitee's inbox.
 type createInvitationRequest struct {
-	Email   string           `json:"email" binding:"required,email"`
+	// Email carries the invitee's phone number (11 digits) in this deployment.
+	Email   string           `json:"email" binding:"required,len=11,numeric"`
 	Role    types.TenantRole `json:"role" binding:"required"`
 	Message string           `json:"message"`
 }
@@ -283,7 +284,7 @@ func (h *TenantInvitationHandler) CreateInvitation(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, apprepo.ErrUserNotFound) {
 			c.Error(apperrors.NewNotFoundError(
-				"user with this email is not registered; ask them to sign up first"))
+				"user with this phone number is not registered; ask them to sign up first"))
 			return
 		}
 		logger.Errorf(ctx, "GetUserByEmail failed: email=%s err=%v",

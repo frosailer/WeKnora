@@ -745,9 +745,10 @@ function memberSecondary(row: { username?: string; email?: string }) {
 }
 
 const addFormRules = {
+  // 复用 email 字段承载手机号
   email: [
     { required: true, message: t('tenantMember.errors.emailRequired'), trigger: 'blur' },
-    { email: true, message: t('tenantMember.errors.emailFormat'), trigger: 'blur' },
+    { pattern: /^1[3-9]\d{9}$/, message: t('tenantMember.errors.emailFormat'), trigger: 'blur' },
   ],
   role: [{ required: true, message: t('tenantMember.errors.roleRequired'), trigger: 'change' }],
 }

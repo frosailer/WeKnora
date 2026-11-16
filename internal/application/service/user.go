@@ -37,7 +37,7 @@ var (
 
 	// ErrUserEmailExists is returned by Register when the target entity's
 	// email already exists.
-	ErrUserEmailExists = errors.New("user with this email already exists")
+	ErrUserEmailExists = errors.New("user with this phone number already exists")
 
 	// ErrUserUsernameExists is returned by Register when the target entity's
 	// username already exists.
@@ -135,9 +135,12 @@ func (s *userService) complexPasswordEnabled(ctx context.Context) bool {
 func (s *userService) Register(ctx context.Context, req *types.RegisterRequest) (*types.User, error) {
 	logger.Info(ctx, "Start user registration")
 
-	// Validate input
+	// Usernames are pre-assigned as lowercase letters + digits.
+	req.Username = strings.ToLower(strings.TrimSpace(req.Username))
+
+	// Validate input (Email carries the phone number in this deployment).
 	if req.Username == "" || req.Email == "" || req.Password == "" {
-		return nil, errors.New("username, email and password are required")
+		return nil, errors.New("username, phone and password are required")
 	}
 
 	// Check if user already exists
@@ -230,20 +233,22 @@ func (s *userService) Register(ctx context.Context, req *types.RegisterRequest) 
 // Login authenticates a user and returns tokens
 func (s *userService) Login(ctx context.Context, req *types.LoginRequest) (*types.LoginResponse, error) {
 	logger.Info(ctx, "Start user login")
-	// Get user by email
-	user, err := s.userRepo.GetUserByEmail(ctx, req.Email)
+	// Login identifier is the username. Normalize input so a stray uppercase
+	// letter or trailing space does not fail an otherwise valid login.
+	username := strings.ToLower(strings.TrimSpace(req.Username))
+	user, err := s.userRepo.GetUserByUsername(ctx, username)
 	if err != nil {
-		logger.Errorf(ctx, "Failed to get user by email: %v", err)
+		logger.Errorf(ctx, "Failed to get user by username: %v", err)
 		return &types.LoginResponse{
 			Success: false,
-			Message: "Invalid email or password",
+			Message: "Invalid username or password",
 		}, nil
 	}
 	if user == nil {
-		logger.Warn(ctx, "User not found for email")
+		logger.Warn(ctx, "User not found for username")
 		return &types.LoginResponse{
 			Success: false,
-			Message: "Invalid email or password",
+			Message: "Invalid username or password",
 		}, nil
 	}
 
@@ -262,7 +267,7 @@ func (s *userService) Login(ctx context.Context, req *types.LoginRequest) (*type
 		logger.Warn(ctx, "Password verification failed")
 		return &types.LoginResponse{
 			Success: false,
-			Message: "Invalid email or password",
+			Message: "Invalid username or password",
 		}, nil
 	}
 	logger.Info(ctx, "Password verification successful")

@@ -183,9 +183,9 @@
           <div class="form-content">
             <t-form ref="formRef" :data="formData" :rules="formRules" @submit="handleLogin" layout="vertical"
               label-align="top">
-              <t-form-item :label="$t('auth.email')" name="email">
-                <t-input v-model="formData.email" :placeholder="$t('auth.emailPlaceholder')" type="text"
-                  autocomplete="email" size="large" :disabled="loading" />
+              <t-form-item :label="$t('auth.username')" name="username">
+                <t-input v-model="formData.username" :placeholder="$t('auth.usernamePlaceholder')" type="text"
+                  autocomplete="username" autocapitalize="off" spellcheck="false" size="large" :disabled="loading" />
               </t-form-item>
 
               <t-form-item :label="$t('auth.password')" name="password">
@@ -268,9 +268,10 @@
                   :disabled="loading" />
               </t-form-item>
 
+              <!-- 复用 email 字段承载手机号，注册接口契约不变 -->
               <t-form-item :label="$t('auth.email')" name="email">
-                <t-input v-model="registerData.email" :placeholder="$t('auth.emailPlaceholder')" type="text"
-                  autocomplete="email" size="large" :disabled="loading" />
+                <t-input v-model="registerData.email" :placeholder="$t('auth.emailPlaceholder')" type="tel"
+                  autocomplete="tel" :maxlength="11" size="large" :disabled="loading" />
               </t-form-item>
 
               <t-form-item :label="$t('auth.password')" name="password">
@@ -429,7 +430,7 @@ const currentLangOption = computed(() => languageOptions.find(l => l.value === c
 
 // Login form data
 const formData = reactive<{ [key: string]: any }>({
-  email: '',
+  username: '',
   password: '',
 })
 
@@ -443,9 +444,10 @@ const registerData = reactive<{ [key: string]: any }>({
 
 // Login form validation rules
 const formRules = computed(() => ({
-  email: [
-    { required: true, message: t('auth.emailRequired'), type: 'error' },
-    { email: true, message: t('auth.emailInvalid'), type: 'error' }
+  username: [
+    { required: true, message: t('auth.usernameRequired'), type: 'error' },
+    { min: 2, message: t('auth.usernameMinLength'), type: 'error' },
+    { max: 20, message: t('auth.usernameMaxLength'), type: 'error' }
   ],
   password: [
     { required: true, message: t('auth.passwordRequired'), type: 'error' },
@@ -468,7 +470,7 @@ const registerRules = computed(() => ({
   ],
   email: [
     { required: true, message: t('auth.emailRequired'), type: 'error' },
-    { email: true, message: t('auth.emailInvalid'), type: 'error' }
+    { pattern: /^1[3-9]\d{9}$/, message: t('auth.emailInvalid'), type: 'error' }
   ],
   password: newPasswordRules(t, complexPasswordEnabled.value),
   confirmPassword: [
@@ -652,7 +654,7 @@ const handleLogin = async () => {
     loading.value = true
 
     const response = await login({
-      email: formData.email,
+      username: formData.username,
       password: formData.password,
     })
 
@@ -716,9 +718,9 @@ const handleRegister = async () => {
     if (response.success) {
       MessagePlugin.success(t('auth.registerSuccess'))
 
-      // Switch to login mode and fill in email
+      // Switch to login mode and fill in the username
       isRegisterMode.value = false
-      formData.email = registerData.email
+      formData.username = registerData.username
 
       // Clear register form
       Object.keys(registerData).forEach(key => {

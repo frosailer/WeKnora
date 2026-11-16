@@ -9,6 +9,8 @@
 | --- | --- | --- |
 | 2026-11-13 | ZS-01 ~ ZS-13 | 品牌改名、蓝色主题（图标 / favicon / 登录页）；隐藏用户菜单外链、设置导航 Ollama/Cloud/网络搜索、成员管理 RBAC 链接、API 文档区块、网页嵌入/CLI/Chrome/Claw 集成入口及其在智能体编辑器、聊天输入框的引导；IM 平台收敛为钉钉 / 企业微信；工具箱移除浏览器连接；语言仅中英；后端提示词中文化并把对内/对外的研发主体表述改为「产品研发部」。验证：语言文件经 Node 解析通过、提示词与内置智能体 YAML 经 Python 解析通过、`WeKnora` 可见词残留 0（仅保留 `X-WeKnora-Signature` 协议头示例等标识）、无 lint 报错。 |
 | 2026-11-14 | ZS-14 | 模型管理：删除内置模型指南、厂商只保留 `generic`、管理员创建全员可见模型、编辑不再清空 `managed_by`。 |
+| 2026-11-15 | ZS-16 | 登录改用户名；注册/成员/邀请/管理员操作改手机号（复用 `email` 列，零 DDL）。 |
+| 2026-11-15 | ZS-17 | MCP Server 副标题改为「供 ZEngine 直接连接」。 |
 
 ---
 
@@ -379,14 +381,18 @@
 | `frontend/src/views/agent/AgentEditorModal.vue` | 集成状态行删除「网页嵌入 · n」入口；`loadAgentIntegrationCounts` 只查 IM 渠道，不再调用 `listEmbedChannels`；左侧导航删除「网络搜索」项（`navItems` 与 `navGroups` 同步），配置区块保留但不可达 |
 | `frontend/src/components/AgentCreateContextualGuide.vue` | 删除指向 `agent-editor-nav-websearch` 的引导步骤（否则新手指引会在缺失目标上重试约 1.4s 再跳过） |
 | `frontend/src/components/Input-field.vue` | 删除聊天输入框的网络搜索按钮（模板、`toggleWebSearch`、`showWebSearchButton` / `isWebSearchEnabled` / `isWebSearchDisabledByAgent` / `isWebSearchEnabledByAgent` 及 `.websearch-btn`、`.websearch-icon` 样式）；保留 `loadWebSearchConfig` 的数据预取与「未配置则关闭开关」的兜底 |
+| `frontend/src/components/AgentSelector.vue` | 删除智能体详情「能力」区的「网络搜索」标签，以及随之无用的 `getWebSearchCapability*` / `isWebSearchReadyForAgent` 等判定、`useChatResourcesStore` 与 `ensureWebSearchProviders()` 调用 |
+| `config/builtin_agents.yaml` | 7 个内置智能体的 `web_search_enabled` 全部置为 `false`（原为 3 个 `true`） |
 
 **行为**
 
 - 设置左侧导航的「发布集成」只剩 IM 集成、API 集成、MCP 服务。
 - 智能体编辑器的集成状态行只剩「IM 集成 · n」；左侧导航不再有「网络搜索」，新建引导也不再指向它。
 - 聊天输入框不再有网络搜索按钮（数据层的 provider 预取与开关兜底保留）。
+- 新对话选择智能体时，详情面板的「能力」区只剩「图片上传」，不再出现「网络搜索 开启/未配置/关闭」。
 - 访客侧 `EmbedInputField.vue` 的 `embed-websearch-btn` **未改**：它只在网页嵌入渠道内出现，而该渠道入口已隐藏，正常使用不会触达。
-- 智能体编辑器左侧「网络搜索」入口移除，新建智能体的引导也不再经过该页。
+- `config/builtin_agents.yaml` 只影响**首次 seeding**：内置智能体配置已落库，启动时只覆盖多语言名称/描述/头像，不会改 `custom_agents.config`。沿用旧库时需重置数据或手动把内置行的 `config.web_search_enabled` 改成 `false`。
+- 智能体列表卡片上的网络搜索徽标（`AgentList.vue`，`v-if="config.web_search_enabled"`）未改：新库/已改为 false 的行不会显示；存量行仍为 true 时会显示，需要的话可一并去掉。
 - `?section=integration-embed`、`integration-cli`、`integration-chrome`、`integration-claw`、`websearch` 深链仍能打开原页面（模板分支保留），不会报错。
 - `frontend/src/views/agent/AgentList.vue` 里 `?section=embed` 的历史跳转映射保留未改（仅旧链接兼容，正常入口已不存在）。
 
@@ -463,3 +469,48 @@
 - 沙箱配置里引用第三方仪表盘的链接（E2B API Keys）保留，只删指向 WeKnora 文档的两条。
 
 **风险**：低（纯前端展示裁剪）。
+
+---
+
+## ZS-16 用户名登录 + 手机号注册（复用 email 列）
+
+**目标**
+
+1. 登录改为「用户名 + 密码」，用户名归一化为小写；
+2. 注册、添加成员、邀请、管理员建号/重置密码全部改用**手机号**；
+3. 不新增数据库列：**复用 `users.email` 列存手机号**（唯一索引继续复用），前端只把邮箱相关文案/校验换成手机号。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `internal/types/user.go` | `LoginRequest.Email` → `Username`（`required,min=2,max=50`）；`RegisterRequest.Email`、`AdminCreateUserRequest.Email` 改为 `required,len=11,numeric`；`User.Email` 加注释说明存手机号 |
+| `internal/application/service/user.go` | `Login` 改用 `GetUserByUsername` 并做 `Trim/ToLower`；注册时用户名归一化；错误文案改「用户名或密码错误」「手机号已注册」等 |
+| `internal/handler/auth.go` | 登录字段、必填校验、日志与提示文案改用户名；注册提示改手机号 |
+| `internal/handler/tenant_member.go`、`tenant_invitation.go`、`auth_register_by_invite.go` | email 字段校验改为 11 位数字；「用户不存在」提示改手机号 |
+| `internal/handler/system.go`、`internal/types/organization.go` | 重置密码 / 组织成员的 email 校验改为 11 位数字 |
+| `frontend/src/views/auth/Login.vue` | 登录框改为用户名（`autocomplete=username`、`autocapitalize=off`）；注册框改为手机号（`type=tel`、`maxlength=11`、`^1[3-9]\d{9}$`）；注册成功后回填用户名 |
+| `frontend/src/api/auth/index.ts` | `LoginRequest` 的 `email` → `username` |
+| `frontend/src/views/settings/TenantMembers.vue`、`views/system/CreateUserDialog.vue`、`views/system/ResetPasswordDialog.vue` | `email: true` 规则改为手机号正则（字段名仍是 `email`，走原接口） |
+| `frontend/src/i18n/locales/zh-CN.ts`、`en-US.ts` | 邮箱相关文案统一改为手机号；登录错误提示改为「用户名或密码」 |
+
+**行为与限制**
+
+- 数据库零 DDL：`email` 列继续非空、唯一，只是写入手机号；API 载荷字段名也仍是 `email`（除登录改为 `username`）。
+- 手机号校验：前后端统一 `^1[3-9]\d{9}$`（后端用 `len=11,numeric` + 前端正则）。
+- 邀请 / 添加成员 / 组织成员 / 管理员重置密码都通过原来的 `GetUserByEmail(手机号)` 查找用户，逻辑未改。
+- **未适配**：OIDC（仍按真实邮箱匹配，本部署不启用）；Lite 的 `AutoSetup`（不在部署范围）。
+- **未同步 Go 单测**：`LoginRequest` 字段改名后，`internal/application/service` 下的测试仍按 `Email` 构造，`go test` 会编译失败；按约定本项目不维护 Go 单测，`go build` 不受影响。
+- 前端 i18n 继续沿用 `auth.email*` 等键，仅值改为手机号，避免大范围改模板；后续新增语言需注意。
+
+**风险**：中低。字段名与语义不一致（`email` 实为手机号），靠本文件与模型注释约束；若将来启用 OIDC 或对接外部邮件能力，需要先做一次字段语义拆分。
+
+---
+
+## ZS-17 界面文案微调
+
+| 文件 | 改法 |
+| --- | --- |
+| `frontend/src/i18n/locales/zh-CN.ts`、`en-US.ts` | 设置 → MCP Server 副标题由「供 Claude Desktop、Cursor、Claude Code 等 MCP 客户端直接连接」改为「供 ZEngine 直接连接」 |
+
+**未改**：同页接入片段里的 Cursor / VS Code / Claude Code / Claude Desktop 说明是真实操作步骤，保持原样。后续零散文案调整统一记在本条。

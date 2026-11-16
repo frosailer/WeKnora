@@ -209,7 +209,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 	// Validate required fields
 	if req.Username == "" || req.Email == "" || req.Password == "" {
 		logger.Error(ctx, "Missing required registration fields")
-		appErr := errors.NewValidationError("Username, email and password are required")
+		appErr := errors.NewValidationError("Username, phone and password are required")
 		c.Error(appErr)
 		return
 	}
@@ -269,12 +269,12 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		c.Error(appErr)
 		return
 	}
-	email := secutils.SanitizeForLog(req.Email)
+	username := secutils.SanitizeForLog(req.Username)
 
 	// Validate required fields
-	if req.Email == "" || req.Password == "" {
+	if req.Username == "" || req.Password == "" {
 		logger.Error(ctx, "Missing required login fields")
-		appErr := errors.NewValidationError("Email and password are required")
+		appErr := errors.NewValidationError("Username and password are required")
 		c.Error(appErr)
 		return
 	}
@@ -297,7 +297,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 
 	// User is already in the correct format from service
 
-	logger.Infof(ctx, "User logged in successfully, email: %s", email)
+	logger.Infof(ctx, "User logged in successfully, username: %s", username)
 	c.JSON(http.StatusOK, dto.NewAuthLoginResponse(response))
 }
 

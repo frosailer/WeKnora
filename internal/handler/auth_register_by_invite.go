@@ -23,7 +23,8 @@ import (
 // wants to register.
 type registerByInviteRequest struct {
 	Token    string `json:"token"    binding:"required"`
-	Email    string `json:"email"    binding:"required,email"`
+	// Email carries the invitee's phone number (11 digits) in this deployment.
+	Email    string `json:"email"    binding:"required,len=11,numeric"`
 	Username string `json:"username" binding:"required"`
 	Password string `json:"password" binding:"required,min=6"`
 }
@@ -172,7 +173,7 @@ func (h *AuthHandler) RegisterByInvite(c *gin.Context) {
 	// existing account via /me/invitations once we wire that path.
 	if existing, _ := h.userService.GetUserByEmail(ctx, req.Email); existing != nil {
 		c.Error(apperrors.NewConflictError(
-			"this email already has an account; please log in to join the workspace"))
+			"this phone number already has an account; please log in to join the workspace"))
 		return
 	}
 

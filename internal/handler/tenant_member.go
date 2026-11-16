@@ -59,7 +59,8 @@ func NewTenantMemberHandler(
 // must already have an account. Sending an email invite is tracked as a
 // PR 4 candidate.
 type addMemberRequest struct {
-	Email string           `json:"email" binding:"required,email"`
+	// Email carries the invitee's phone number (11 digits) in this deployment.
+	Email string           `json:"email" binding:"required,len=11,numeric"`
 	Role  types.TenantRole `json:"role" binding:"required"`
 }
 
@@ -214,7 +215,7 @@ func (h *TenantMemberHandler) AddMember(c *gin.Context) {
 		// instead of a generic failure.
 		if errors.Is(err, apprepo.ErrUserNotFound) {
 			c.Error(apperrors.NewNotFoundError(
-				"user with this email is not registered; ask them to sign up first"))
+				"user with this phone number is not registered; ask them to sign up first"))
 			return
 		}
 		logger.Errorf(ctx, "GetUserByEmail failed: email=%s err=%v",

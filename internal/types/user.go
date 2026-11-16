@@ -111,7 +111,9 @@ type User struct {
 	ID string `json:"id"         gorm:"type:varchar(36);primaryKey"`
 	// Username of the user
 	Username string `json:"username"   gorm:"type:varchar(100);uniqueIndex;not null"`
-	// Email address of the user
+	// Email column also stores the mainland phone number in this deployment
+	// (email is no longer collected or used as a login identifier). The
+	// unique index is reused for phone uniqueness.
 	Email string `json:"email"      gorm:"type:varchar(255);uniqueIndex;not null"`
 	// Hashed password of the user
 	PasswordHash string `json:"-"          gorm:"type:varchar(255);not null"`
@@ -163,9 +165,11 @@ type AuthToken struct {
 	User *User `json:"user,omitempty" gorm:"foreignKey:UserID"`
 }
 
-// LoginRequest represents a login request
+// LoginRequest represents a login request.
+// Internal deployment: the login identifier is the username (lowercase
+// letters + digits, pre-assigned), not the email.
 type LoginRequest struct {
-	Email    string `json:"email"    binding:"required,email"`
+	Username string `json:"username" binding:"required,min=2,max=50"`
 	Password string `json:"password" binding:"required,min=6"`
 }
 
@@ -216,7 +220,8 @@ type OIDCUserInfo struct {
 // RegisterRequest represents a registration request
 type RegisterRequest struct {
 	Username string `json:"username" binding:"required,min=2,max=50"`
-	Email    string `json:"email"    binding:"required,email"`
+	// Email carries the phone number (11 digits) in this deployment.
+	Email    string `json:"email"    binding:"required,len=11,numeric"`
 	Password string `json:"password" binding:"required,min=6"`
 
 	// TenantProvisioning is server-controlled registration context. It is
@@ -233,8 +238,9 @@ type RegisterRequest struct {
 // random one and returns it exactly once. Any provided value, the
 // empty string included, is subject to the password policy.
 type AdminCreateUserRequest struct {
-	Username string  `json:"username" binding:"required,min=2,max=50"`
-	Email    string  `json:"email"    binding:"required,email"`
+	Username string `json:"username" binding:"required,min=2,max=50"`
+	// Email carries the phone number (11 digits) in this deployment.
+	Email    string  `json:"email"    binding:"required,len=11,numeric"`
 	Password *string `json:"password"`
 }
 

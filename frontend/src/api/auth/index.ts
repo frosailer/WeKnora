@@ -5,7 +5,8 @@ const t = (key: string) => i18n.global.t(key)
 
 // 用户登录接口
 export interface LoginRequest {
-  email: string
+  /** 登录标识：预分配的用户名（小写字母 + 数字）。 */
+  username: string
   password: string
 }
 

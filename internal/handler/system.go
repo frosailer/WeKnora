@@ -1665,11 +1665,11 @@ func (h *SystemHandler) SetUserStatus(c *gin.Context) {
 }
 
 // ResetUserPasswordRequest defines the system-administrator password-reset
-// payload. Email is intentionally the only user-facing identifier: the UI is
-// an operator tool and emails are easier to verify than UUIDs. The password is
-// never written to logs or audit details.
+// payload. Email is reused to carry the phone number (11 digits) in this
+// deployment: the UI is an operator tool and phone numbers are easier to
+// verify than UUIDs. The password is never written to logs or audit details.
 type ResetUserPasswordRequest struct {
-	Email       string `json:"email" binding:"required,email"`
+	Email       string `json:"email" binding:"required,len=11,numeric"`
 	NewPassword string `json:"new_password" binding:"required"`
 }
 

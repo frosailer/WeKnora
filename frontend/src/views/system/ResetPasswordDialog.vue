@@ -91,9 +91,10 @@ const loadAuthConfig = async () => {
 }
 
 const rules = computed<Record<string, FormRule[]>>(() => ({
+  // 复用 email 字段承载手机号
   email: [
     { required: true, message: t('auth.emailRequired'), type: 'error' },
-    { email: true, message: t('auth.emailInvalid'), type: 'error' }
+    { pattern: /^1[3-9]\d{9}$/, message: t('auth.emailInvalid'), type: 'error' }
   ],
   newPassword: newPasswordRules(t, complexPasswordEnabled.value),
   confirmPassword: [

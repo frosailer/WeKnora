@@ -54,12 +54,15 @@ docs/customization/
 | ZS-13 | 隐藏网页嵌入 / CLI / Chrome 插件 / Claw Skill / 网络搜索入口 | `frontend/src/config/integrations.ts`、`frontend/src/views/settings/Settings.vue` | 中（集成清单上游会持续新增） | 已实施 |
 | ZS-14 | 精简模型管理 + 管理员创建全员可见模型 | `ModelSettings.vue`、`ModelEditorDialog.vue`、`api/model/index.ts`、`internal/models/providers/builtin.go`、`internal/handler/model.go`、`internal/handler/dto/model.go`、`internal/application/service/model.go` | 中（厂商注册与模型服务逻辑） | 已实施 |
 | ZS-15 | 隐藏云解析引擎 + 移除沙箱文档链接 | `config/parserEngines.ts`、`stores/editorResources.ts`、`ParserEngineSettings.vue`、`SandboxSettings.vue`、`SandboxConfigEditorDrawer.vue` | 低 | 已实施 |
+| ZS-16 | 用户名登录 + 手机号注册（复用 email 列） | `internal/types/user.go`、`internal/application/service/user.go`、`internal/handler/{auth,tenant_member,tenant_invitation,auth_register_by_invite,system}.go`、`types/organization.go`、`Login.vue`、`api/auth`、`TenantMembers.vue`、`CreateUserDialog.vue`、`ResetPasswordDialog.vue`、i18n | 中（认证与用户标识） | 已实施 |
+| ZS-17 | 界面文案微调（MCP Server 副标题改为 ZEngine） | `i18n/locales/zh-CN.ts`、`en-US.ts` | 低 | 已实施 |
 
 ## 4.1 已确认的决策（2026-11-13）
 
 | 决策点 | 结论 |
 | --- | --- |
-| 实施范围 | 全部已实施（ZS-01 ~ ZS-15） |
+| 实施范围 | 全部已实施（ZS-01 ~ ZS-17） |
+| 账号体系 | 用户名 + 密码登录；注册与成员查找用手机号（复用 `users.email` 列，零 DDL） |
 | 模型厂商 | 厂商下拉只保留「自定义 (OpenAI 兼容接口)」，其余厂商不注册 |
 | 全员可见模型 | 系统管理员创建模型时可勾选「全员可见」（`is_builtin=true`）；编辑模型不改 `managed_by` |
 | 语言选项 | 登录页与「设置 → 常规设置」两处都只保留 zh-CN / en-US |
@@ -90,6 +93,8 @@ docs/customization/
 - `frontend/src/views/agent/AgentEditorModal.vue`（去掉「网页嵌入」入口与嵌入渠道计数；去掉左侧「网络搜索」导航项）
 - `frontend/src/components/AgentCreateContextualGuide.vue`（去掉网络搜索引导步骤）
 - `frontend/src/components/Input-field.vue`（去掉网络搜索「去配置」引导）
+- `frontend/src/components/AgentSelector.vue`（去掉智能体能力里的「网络搜索」标签）
+- `config/builtin_agents.yaml`（内置智能体 `web_search_enabled` 全部关闭）
 - `frontend/src/views/settings/SystemInfo.vue`（Issue 模板）
 - `frontend/src/views/settings/GeneralSettings.vue`（语言仅中英）
 - `frontend/src/views/settings/ParserEngineSettings.vue`、`frontend/src/views/knowledge/settings/DataSourceSettings.vue`（硬编码品牌绿）
@@ -120,6 +125,14 @@ docs/customization/
 - `internal/handler/model.go`、`internal/handler/dto/model.go`（创建请求支持 `is_builtin`，响应暴露 `managed_by`）
 - `internal/application/service/model.go`（全局模型仅系统管理员可建；编辑不清空 `managed_by`；删除保护按 `managed_by` 区分）
 
+**账号体系（ZS-16）**
+
+- `frontend/src/views/auth/Login.vue`、`frontend/src/api/auth/index.ts`（用户名登录、手机号注册）
+- `frontend/src/views/settings/TenantMembers.vue`、`frontend/src/views/system/CreateUserDialog.vue`、`frontend/src/views/system/ResetPasswordDialog.vue`（手机号校验）
+- `internal/types/user.go`、`internal/application/service/user.go`、`internal/handler/auth.go`（登录协议与归一化）
+- `internal/handler/tenant_member.go`、`internal/handler/tenant_invitation.go`、`internal/handler/auth_register_by_invite.go`、`internal/handler/system.go`、`internal/types/organization.go`（email 字段改为 11 位手机号校验）
+- `frontend/src/i18n/locales/zh-CN.ts`、`en-US.ts`（邮箱文案改手机号）
+
 **解析引擎与沙箱（ZS-15）**
 
 - `frontend/src/config/parserEngines.ts`（云解析引擎隐藏清单与过滤函数）
@@ -129,7 +142,7 @@ docs/customization/
 
 ## 5.1 改动面评估
 
-共 **96 个文件**（前端 66、后端 Go 13、YAML 13、变更文档 4）。逻辑改动集中在 6 处入口裁剪（纯删除，不新增分支）和 1 条深色模式 logo 反色规则；其余全部是字符串 / 颜色 / 资源替换。
+共 **109 个文件**（前端 71、后端 Go 21、YAML 13、变更文档 4）。逻辑改动集中在 6 处入口裁剪（纯删除，不新增分支）和 1 条深色模式 logo 反色规则；其余全部是字符串 / 颜色 / 资源替换。
 
 | 类别 | 文件 | 是否必需 | 上游冲突面 | 可再压缩吗 |
 | --- | --- | --- | --- | --- |
@@ -149,6 +162,7 @@ docs/customization/
 | 厂商收敛 | `internal/models/providers/builtin.go` | 必需（明确需求） | 高（上游会新增厂商） | 不能 |
 | 模型管理界面 | `ModelSettings.vue`、`ModelEditorDialog.vue`、`api/model/index.ts` | 必需（明确需求） | 中 | 不能 |
 | 全局模型服务端 | `internal/handler/model.go`、`internal/handler/dto/model.go`、`internal/application/service/model.go` | 必需（明确需求） | 中 | 不能 |
+| 账号体系 | `internal/types/user.go`、`service/user.go`、`handler/{auth,tenant_member,tenant_invitation,auth_register_by_invite,system}.go`、`types/organization.go`、`Login.vue`、`api/auth`、3 个管理弹窗、i18n ×2 | 必需（明确需求） | 中（认证协议） | 不能 |
 
 **结论**：除入口裁剪和深色模式 logo 规则外，其余改动都是需求直接对应的最小编辑；没有新增分支逻辑、没有改接口、没有动 ID/存储键。资源文件占 27 个，属一次性替换，升级时按 `upstream-sync.md` 的冲突热区表处理。
 
@@ -170,11 +184,14 @@ go build ./...
 
 - [ ] 登录页：logo 为 ZSource 且明显放大（176px 起），无官网/GitHub 入口，语言仅中英，logo 点击不跳转但有手型光标
 - [ ] 浏览器标签页图标为 ZSource（favicon 已替换）
+- [ ] 登录页只有「用户名 + 密码」；注册页为「用户名 + 手机号 + 密码」，手机号 11 位校验
+- [ ] 成员邀请、管理员建号/重置密码均按手机号查找，提示文案不出现“邮箱”
 - [ ] 主界面：侧栏 logo、主题色为蓝色，菜单/上传/空态等图标均为蓝色，深色模式无绿色残留、无橙色反色
 - [ ] 头像菜单：无「帮助与文档」「GitHub」
 - [ ] 设置：无 Ollama、无 WeKnora Cloud、无网络搜索；成员管理无「了解 RBAC」
 - [ ] 设置 → 发布集成：只有 IM 集成、API 集成、MCP 服务（无网页嵌入 / CLI / Chrome 插件 / Claw Skill）
 - [ ] 智能体编辑器：集成状态行只有「IM 集成 · n」，无「网页嵌入」；左侧导航无「网络搜索」
+- [ ] 新对话选择智能体：详情「能力」区只有图片上传，无网络搜索
 - [ ] 聊天输入框：无网络搜索按钮
 - [ ] 设置 → IM 集成：描述只提钉钉/企业微信，无「查看接入文档」，平台下拉只有钉钉（首位）+ 企业微信
 - [ ] 设置 → API 集成：无「API 文档」区块，其余 API Key 功能正常

@@ -3082,10 +3082,10 @@ export default {
     backToLogin: 'Back to login',
     title: 'Complete registration',
     subtitle: 'You\'ve been invited to join “{tenant}”',
-    email: 'Email',
+    email: 'Phone',
     emailPlaceholder: 'your{\'@\'}example.com',
-    emailHint: 'Use any email address you control.',
-    emailInvalid: 'Please enter a valid email address',
+    emailHint: 'Use your own phone number.',
+    emailInvalid: 'Please enter an 11-digit phone number',
     username: 'Display name',
     usernamePlaceholder: 'Enter your display name',
     password: 'Set a password',
@@ -3109,7 +3109,7 @@ export default {
     orContinueWith: 'Or continue with',
     oidcLoginFailed: 'OIDC login failed',
     username: 'Username',
-    email: 'Email',
+    email: 'Phone',
     password: 'Password',
     confirmPassword: 'Confirm Password',
     loginSuccessTitle: 'Login successful',
@@ -3126,12 +3126,12 @@ export default {
     registerFailed: 'Registration failed',
     subtitle: 'RAG Q&A, ReAct Agent and Wiki — an LLM-powered enterprise knowledge framework',
     registerSubtitle: 'Create your account and start using ZSource',
-    emailPlaceholder: 'Enter email address',
+    emailPlaceholder: 'Enter phone number',
     passwordPlaceholder: 'Enter password',
     confirmPasswordPlaceholder: 'Enter password again',
     usernamePlaceholder: 'Enter username',
-    emailRequired: 'Enter email address',
-    emailInvalid: 'Enter correct email format',
+    emailRequired: 'Enter phone number',
+    emailInvalid: 'Enter an 11-digit phone number',
     passwordRequired: 'Enter password',
     passwordMinLength: 'Password must be at least 8 characters',
     passwordMaxLength: 'Password cannot exceed 32 characters',
@@ -3146,7 +3146,7 @@ export default {
     usernameInvalid: 'Username can only contain letters, numbers, underscores and Chinese characters',
     confirmPasswordRequired: 'Confirm password',
     passwordMismatch: 'Entered passwords do not match',
-    loginError: 'Login error, please check email or password',
+    loginError: 'Login error, please check username or password',
     loginErrorRetry: 'Login error, please try again later',
     registerError: 'Registration error, please try again later',
     workspaceOnboarding: {
@@ -3161,7 +3161,7 @@ export default {
       inviteOnlyDescription: 'Personal workspace creation is disabled. View and accept an invitation from a workspace administrator.',
       inviteOnlyNotice: 'This account can only join an existing workspace by invitation',
       help: 'You can create a workspace now or return later to accept an invitation.',
-      inviteOnlyHelp: 'No invitation yet? Send your registered email address to a workspace administrator and ask them to invite you.'
+      inviteOnlyHelp: 'No invitation yet? Send your registered phone number to a workspace administrator and ask them to invite you.'
     }
   },
   authStore: {
@@ -4880,8 +4880,8 @@ export default {
       userIdDescription: 'Your unique user identifier',
       usernameLabel: 'Username',
       usernameDescription: 'Your login username',
-      emailLabel: 'Email',
-      emailDescription: 'Your registered email address',
+      emailLabel: 'Phone',
+      emailDescription: 'Your registered phone number',
       createdAtLabel: 'Registration Time',
       createdAtDescription: 'Time when the account was created',
       desktopPortLabel: 'Local API port (desktop)',
@@ -5243,7 +5243,7 @@ export default {
           default_storage_quota_gb: 'Default storage quota (GB) assigned when a new workspace is created, covering vectors, originals, text, indexes, and related data. Read only at creation time — changes apply to newly created workspaces only and do not retroactively update existing workspaces. 0 or a negative value uses the built-in default of 10 GB.',
           default_storage_quota_mb: 'Includes personal workspaces created at registration. Positive values override the GB setting; zero or negative values use GB. Each setting resolves from database, environment, then built-in default. Changes affect newly created workspaces only.',
           auto_create_api_key: 'Automatically creates a full_access API key for a new workspace and returns its plaintext token in the create response. Use only for integrations that depend on the legacy behavior; it is disabled by default and explicit API-key creation is recommended.',
-          auto_accept_invitation: 'When enabled, inviting a registered user by email adds them as a member immediately instead of waiting for inbox confirmation. When off, the invitee must accept from their inbox. Takes effect immediately.'
+          auto_accept_invitation: 'When enabled, inviting a registered user by phone adds them as a member immediately instead of waiting for inbox confirmation. When off, the invitee must accept from their inbox. Takes effect immediately.'
         },
         asynq: {
           core_concurrency: 'Guaranteed per-process concurrency for document and manual parsing. Core may also borrow the shared elastic pool. Minimum 1; requires a service restart.',
@@ -5309,8 +5309,8 @@ export default {
       userList: {
         title: 'Platform users',
         rowLabel: 'User management',
-        rowDesc: 'View every registered user across workspaces, with pagination and username/email filtering.',
-        searchPlaceholder: 'Filter by username or email (current page)',
+        rowDesc: 'View every registered user across workspaces, with pagination and username/phone filtering.',
+        searchPlaceholder: 'Filter by username or phone (current page)',
         refresh: 'Refresh',
         active: 'Active',
         inactive: 'Disabled',
@@ -5343,8 +5343,8 @@ export default {
       },
       passwordReset: {
         dialogTitle: 'Reset another user\'s password',
-        warning: 'This is a high-risk action. Verify the user email carefully. You cannot reset your own password here.',
-        emailLabel: 'User email',
+        warning: 'This is a high-risk action. Verify the user phone carefully. You cannot reset your own password here.',
+        emailLabel: 'User phone',
         newPasswordLabel: 'New password',
         newPasswordPlaceholder: 'Enter new password',
         confirmPasswordLabel: 'Confirm new password',
@@ -5356,11 +5356,11 @@ export default {
       createUser: {
         action: 'Create user',
         dialogTitle: 'Create a new user',
-        warning: 'This is a high-risk action. Verify the username and email carefully — they are how the new user will sign in.',
+        warning: 'This is a high-risk action. Verify the username and phone carefully — they are how the new user will sign in.',
         usernameLabel: 'Username',
         usernamePlaceholder: '2-50 characters',
-        emailLabel: 'Email',
-        emailPlaceholder: 'Enter a valid email address',
+        emailLabel: 'Phone',
+        emailPlaceholder: 'Enter an 11-digit phone number',
         autoGenerateLabel: 'Auto-generate a random password',
         newPasswordLabel: 'New password',
         newPasswordPlaceholder: '8-32 characters, including letters and numbers',
@@ -5374,8 +5374,8 @@ export default {
         validation: {
           usernameRequired: 'Enter a username',
           usernameLength: 'Username must be 2-50 characters',
-          emailRequired: 'Enter an email address',
-          emailInvalid: 'Enter a valid email address',
+          emailRequired: 'Enter phone number',
+          emailInvalid: 'Enter an 11-digit phone number',
           confirmRequired: 'Enter the new password again',
           passwordMismatch: 'The passwords do not match'
         },
@@ -5383,7 +5383,7 @@ export default {
           successTitle: 'User created',
           successBody: 'A random password was generated for this user. It will only be shown once.',
           usernameLabel: 'Username',
-          emailLabel: 'Email',
+          emailLabel: 'Phone',
           passwordLabel: 'Generated password',
           copyBtn: 'Copy account details',
           copySuccess: 'Account details copied to clipboard',
@@ -8721,7 +8721,7 @@ export default {
       installTitle: 'Install the CLI',
       installDesc: 'Build from source with Git and Go 1.26+. This macOS / Linux example updates PATH for the current terminal only. For regular use, place the binary in a directory on PATH.',
       connectTitle: 'Connect to this server',
-      connectDesc: 'Create and activate a profile named weknora, then sign in with your email and password. If that profile already exists, choose another name and update the MCP example to match.',
+      connectDesc: 'Create and activate a profile named weknora, then sign in with your username and password. If that profile already exists, choose another name and update the MCP example to match.',
       verifyTitle: 'Verify the connection',
       verifyDesc: 'Check server and authentication status, then list the knowledge bases your account can access.',
       commandsTitle: 'Common commands',
@@ -8734,7 +8734,7 @@ export default {
     title: 'Publish & Integrations',
     mcpserver: {
       title: 'MCP Server',
-      subtitle: 'Publish this workspace as an MCP server that Claude Desktop, Cursor, Claude Code and other MCP clients connect to directly. Each endpoint has its own token, knowledge-base scope and tool list.',
+      subtitle: 'Publish this workspace as an MCP server for ZEngine to connect directly. Each endpoint has its own token, knowledge-base scope and tool list.',
       listTitle: 'Published endpoints',
       empty: 'No MCP endpoints yet',
       disabled: 'Disabled',
@@ -9145,7 +9145,7 @@ export default {
   },
   userProfile: {
     title: 'User Profile',
-    description: 'View your account info (user ID, username, email, registration time) and change your password.',
+    description: 'View your account info (user ID, username, phone, registration time) and change your password.',
     changePassword: {
       label: 'Change password',
       description: 'Verify your current password, then set a new one. All signed-in sessions will be revoked and you will need to sign in again.',
@@ -9174,7 +9174,7 @@ export default {
     retry: 'Retry',
     empty: 'No members yet. Invite a teammate to get started.',
     emptySearch: 'No members match "{q}".',
-    searchPlaceholder: 'Search by name or email',
+    searchPlaceholder: 'Search by name or phone',
     permissions: {
       title: 'Role permissions',
       desc: 'What each role can do inside this workspace. Server-enforced; UI controls reflect the rules but are not the source of truth.',
@@ -9186,7 +9186,7 @@ export default {
       readAll: 'Read workspace content'
     },
     columns: {
-      member: 'Name & email',
+      member: 'Name & phone',
       role: 'Role',
       joinedAt: 'Joined',
       operations: 'Actions'
@@ -9200,8 +9200,8 @@ export default {
     add: {
       button: 'Add Member',
       dialogTitle: 'Invite Member',
-      emailLabel: 'Email',
-      emailPlaceholder: 'invitee{\'@\'}example.com',
+      emailLabel: 'Phone',
+      emailPlaceholder: 'Enter 11-digit phone number',
       roleLabel: 'Role'
     },
     remove: {
@@ -9220,10 +9220,10 @@ export default {
       success: 'Role updated'
     },
     errors: {
-      emailRequired: 'Email is required',
-      emailFormat: 'Invalid email address',
+      emailRequired: 'Phone is required',
+      emailFormat: 'Invalid phone number',
       roleRequired: 'Role is required',
-      userNotFound: 'No registered user with this email. Ask them to sign up first.',
+      userNotFound: 'No registered user with this phone number. Ask them to sign up first.',
       lastOwner: 'Cannot demote, remove, or leave as the last Owner. Promote another member to Owner first.',
       notFound: 'Membership not found.',
       invalidRole: 'Role must be one of owner / admin / contributor / viewer.',
@@ -9290,7 +9290,7 @@ export default {
       cellAccepted: '{count} joined',
       cellEmpty: 'No one has joined yet',
       dialogTitle: 'Generate share invitation link',
-      description: 'Generate a multi-use registration link you can drop in a group chat. Anyone who opens it registers with their own email and joins this workspace. Expires in {days} days, or revoke it any time from the list.',
+      description: 'Generate a multi-use registration link you can drop in a group chat. Anyone who opens it registers with their own phone and joins this workspace. Expires in {days} days, or revoke it any time from the list.',
       generate: 'Generate link',
       resultTitle: 'Invitation link ready',
       resultBody: 'Copy the link below and share it via any private channel. It\'s also saved in the list — you can re-copy or revoke it later.',

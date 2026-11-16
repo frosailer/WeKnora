@@ -656,7 +656,7 @@ export default {
       cellAccepted: '已加入 {count} 人',
       cellEmpty: '尚无成员加入',
       dialogTitle: '生成共享邀请链接',
-      description: '生成一条多人可用的注册链接，发到群里就行；谁打开都能用自己的邮箱注册并加入当前空间。链接 {days} 天后过期，或随时可在列表中撤销。',
+      description: '生成一条多人可用的注册链接，发到群里就行；谁打开都能用自己的手机号注册并加入当前空间。链接 {days} 天后过期，或随时可在列表中撤销。',
       generate: '生成链接',
       resultTitle: '邀请链接已生成',
       resultBody: '复制下方链接，通过任意私密渠道发给被邀请人。链接也会保存在下方列表中，随时可以重新复制或撤销。',
@@ -672,7 +672,7 @@ export default {
     retry: '重试',
     empty: '尚未邀请任何成员。点击右上角邀请伙伴加入。',
     emptySearch: '没有匹配 "{q}" 的成员。',
-    searchPlaceholder: '按姓名或邮箱搜索',
+    searchPlaceholder: '按姓名或手机号搜索',
     audit: {
       tabLabel: '审计日志',
       description: '记录当前空间的成员变更与访问拒绝事件，按时间倒序展示。一分钟内的重复拒绝会自动去重。',
@@ -715,10 +715,10 @@ export default {
       }
     },
     errors: {
-      emailRequired: '请输入邮箱',
-      emailFormat: '邮箱格式不正确',
+      emailRequired: '请输入手机号',
+      emailFormat: '手机号格式不正确',
       roleRequired: '请选择角色',
-      userNotFound: '该邮箱尚未注册，请先邀请对方注册账号。',
+      userNotFound: '该手机号尚未注册，请先邀请对方注册账号。',
       lastOwner: '无法降级、移除或退出最后一位 Owner，请先把其他成员提升为 Owner。',
       notFound: '未找到对应的成员。',
       invalidRole: '角色必须是 owner / admin / contributor / viewer 之一。',
@@ -742,8 +742,8 @@ export default {
     add: {
       button: '邀请成员',
       dialogTitle: '邀请成员',
-      emailLabel: '邮箱',
-      emailPlaceholder: 'invitee{\'@\'}example.com',
+      emailLabel: '手机号',
+      emailPlaceholder: '请输入 11 位手机号',
       roleLabel: '角色'
     },
     role: {
@@ -753,7 +753,7 @@ export default {
       viewer: '访客'
     },
     columns: {
-      member: '姓名与邮箱',
+      member: '姓名与手机号',
       role: '角色',
       joinedAt: '加入时间',
       operations: '操作'
@@ -771,7 +771,7 @@ export default {
   },
   userProfile: {
     title: '用户信息',
-    description: '查看您的账户基础信息（用户 ID、用户名、邮箱、注册时间），并可修改登录密码',
+    description: '查看您的账户基础信息（用户 ID、用户名、手机号、注册时间），并可修改登录密码',
     changePassword: {
       label: '修改密码',
       description: '使用当前密码验证后设置新密码。修改成功后所有设备上的登录状态将失效，需要重新登录。',
@@ -815,7 +815,7 @@ export default {
       installTitle: '安装 CLI',
       installDesc: '目前支持源码构建，需要 Git 和 Go 1.26+。以下示例适用于 macOS / Linux，PATH 设置仅在当前终端生效；长期使用请将二进制放入 PATH 目录。',
       connectTitle: '连接当前服务',
-      connectDesc: '创建并启用名为 weknora 的连接配置，然后使用邮箱和密码登录。如果已有同名配置，请更换名称，并同步修改 MCP 示例中的配置名。',
+      connectDesc: '创建并启用名为 weknora 的连接配置，然后使用用户名和密码登录。如果已有同名配置，请更换名称，并同步修改 MCP 示例中的配置名。',
       verifyTitle: '验证连接',
       verifyDesc: '检查服务与认证状态，并列出当前账号可访问的知识库。',
       commandsTitle: '常用命令',
@@ -1109,7 +1109,7 @@ export default {
     },
     mcpserver: {
       title: 'MCP Server',
-      subtitle: '把当前空间发布为 MCP 服务，供 Claude Desktop、Cursor、Claude Code 等 MCP 客户端直接连接。每个端点有独立的令牌、知识库范围和工具清单。',
+      subtitle: '把当前空间发布为 MCP 服务，供 ZEngine 直接连接。每个端点有独立的令牌、知识库范围和工具清单。',
       listTitle: '已发布的端点',
       empty: '暂无 MCP 端点',
       disabled: '已停用',
@@ -4600,8 +4600,8 @@ export default {
       userList: {
         title: '平台用户列表',
         rowLabel: '用户管理',
-        rowDesc: '查看平台上的全部注册用户（跨空间），支持分页与按用户名/邮箱筛选。',
-        searchPlaceholder: '按用户名或邮箱筛选（当前页）',
+        rowDesc: '查看平台上的全部注册用户（跨空间），支持分页与按用户名/手机号筛选。',
+        searchPlaceholder: '按用户名或手机号筛选（当前页）',
         refresh: '刷新',
         active: '正常',
         inactive: '已停用',
@@ -4635,7 +4635,7 @@ export default {
       passwordReset: {
         dialogTitle: '重置其他用户的密码',
         warning: '这是高风险操作。请核对用户邮箱；出于安全考虑，不能在这里重置自己的密码。',
-        emailLabel: '用户邮箱',
+        emailLabel: '用户手机号',
         newPasswordLabel: '新密码',
         newPasswordPlaceholder: '请输入新密码',
         confirmPasswordLabel: '确认新密码',
@@ -4650,8 +4650,8 @@ export default {
         warning: '这是高风险操作。请仔细核对用户名和邮箱——它们将作为该用户登录的唯一凭据。',
         usernameLabel: '用户名',
         usernamePlaceholder: '2-50 个字符',
-        emailLabel: '邮箱',
-        emailPlaceholder: '请输入有效的邮箱地址',
+        emailLabel: '手机号',
+        emailPlaceholder: '请输入 11 位手机号',
         autoGenerateLabel: '自动生成随机密码',
         newPasswordLabel: '新密码',
         newPasswordPlaceholder: '8-32 个字符，包含字母和数字',
@@ -4665,8 +4665,8 @@ export default {
         validation: {
           usernameRequired: '请输入用户名',
           usernameLength: '用户名长度必须为 2-50 个字符',
-          emailRequired: '请输入邮箱',
-          emailInvalid: '请输入有效的邮箱地址',
+          emailRequired: '请输入手机号',
+          emailInvalid: '请输入 11 位手机号',
           confirmRequired: '请再次输入新密码',
           passwordMismatch: '两次输入的密码不一致'
         },
@@ -4674,7 +4674,7 @@ export default {
           successTitle: '用户已创建',
           successBody: '已为该用户生成一个随机密码。此密码只会显示一次。',
           usernameLabel: '用户名',
-          emailLabel: '邮箱',
+          emailLabel: '手机号',
           passwordLabel: '生成的密码',
           copyBtn: '复制账号信息',
           copySuccess: '账号信息已复制到剪贴板',
@@ -4748,7 +4748,7 @@ export default {
           default_storage_quota_gb: '新建空间时默认分配的存储配额（GB），包含向量、原文、文本、索引等。仅在创建时读取，修改后只对之后新建的空间生效，不会回写已存在的空间。0 或负数表示使用内置默认值 10GB。',
           default_storage_quota_mb: '包括注册自动创建的个人空间。正数优先于 GB 设置；0 或负数沿用 GB 设置。每个设置按数据库、环境变量、内置默认值的顺序读取，仅影响之后新建的空间。',
           auto_create_api_key: '为新空间自动生成 full_access API Key，并在创建响应中返回明文 token。仅用于兼容依赖旧行为的集成；默认关闭，建议通过 API Key 管理显式创建。',
-          auto_accept_invitation: '开启后，空间管理员通过邮箱邀请已注册用户时，对方会立即成为成员，不再经过收件箱确认。关闭时保持「发出邀请 → 被邀请人确认」流程。修改后立即生效。'
+          auto_accept_invitation: '开启后，空间管理员通过手机号邀请已注册用户时，对方会立即成为成员，不再经过收件箱确认。关闭时保持「发出邀请 → 被邀请人确认」流程。修改后立即生效。'
         },
         ssrf: {
           whitelist: 'SSRF 防护白名单。可填入 example.com / *.foo.com / 10.0.0.0/8 / 2001:db8::1。修改后立即生效。SSRF_WHITELIST_EXTRA 环境变量仍由部署方维护，不在此处覆盖。'
@@ -5065,8 +5065,8 @@ export default {
       userIdDescription: '您的唯一用户标识',
       usernameLabel: '用户名',
       usernameDescription: '您的登录用户名',
-      emailLabel: '邮箱',
-      emailDescription: '您的注册邮箱地址',
+      emailLabel: '手机号',
+      emailDescription: '您的注册手机号',
       createdAtLabel: '注册时间',
       createdAtDescription: '账户创建的时间',
       desktopPortLabel: '本地 API 端口（桌面版）',
@@ -6780,7 +6780,7 @@ export default {
     orContinueWith: '或使用以下方式继续',
     oidcLoginFailed: 'OIDC 登录失败',
     username: '用户名',
-    email: '邮箱',
+    email: '手机号',
     password: '密码',
     confirmPassword: '确认密码',
     loginSuccessTitle: '登录成功',
@@ -6797,12 +6797,12 @@ export default {
     registerFailed: '注册失败',
     subtitle: 'RAG 问答、ReAct 智能体与 Wiki 知识库，大模型驱动的企业级知识框架',
     registerSubtitle: '创建账户并开始使用智源',
-    emailPlaceholder: '输入邮箱地址',
+    emailPlaceholder: '输入手机号',
     passwordPlaceholder: '输入密码',
     confirmPasswordPlaceholder: '再次输入密码',
     usernamePlaceholder: '输入用户名',
-    emailRequired: '请输入邮箱地址',
-    emailInvalid: '请输入正确的邮箱格式',
+    emailRequired: '请输入手机号',
+    emailInvalid: '请输入 11 位手机号',
     passwordRequired: '请输入密码',
     passwordMinLength: '密码至少8个字符',
     passwordMaxLength: '密码不能超过32个字符',
@@ -6817,7 +6817,7 @@ export default {
     usernameInvalid: '用户名只能包含字母、数字、下划线和中文字符',
     confirmPasswordRequired: '请确认密码',
     passwordMismatch: '两次输入的密码不一致',
-    loginError: '登录错误，请检查邮箱或密码',
+    loginError: '登录错误，请检查用户名或密码',
     loginErrorRetry: '登录错误，请稍后重试',
     registerError: '注册错误，请稍后重试',
     workspaceOnboarding: {
@@ -6832,7 +6832,7 @@ export default {
       inviteOnlyDescription: '当前系统不开放个人创建空间。你可以查看并接受管理员发来的空间邀请。',
       inviteOnlyNotice: '此账户只能通过邀请加入已有空间',
       help: '你现在可以创建空间，也可以稍后回来接受邀请。',
-      inviteOnlyHelp: '还没有邀请？请把你的注册邮箱提供给空间管理员，由管理员向你发送邀请。'
+      inviteOnlyHelp: '还没有邀请？请把你的注册手机号提供给空间管理员，由管理员向你发送邀请。'
     }
   },
   inviteRegister: {
@@ -6845,10 +6845,10 @@ export default {
     backToLogin: '返回登录',
     title: '完成注册',
     subtitle: '您被邀请加入「{tenant}」',
-    email: '邮箱',
+    email: '手机号',
     emailPlaceholder: 'your{\'@\'}example.com',
-    emailHint: '用您自己的邮箱注册即可。',
-    emailInvalid: '请输入有效的邮箱地址',
+    emailHint: '用您自己的手机号注册即可。',
+    emailInvalid: '请输入 11 位手机号',
     username: '姓名',
     usernamePlaceholder: '请输入您的姓名',
     password: '设置密码',
