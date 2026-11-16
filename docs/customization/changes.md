@@ -11,6 +11,8 @@
 | 2026-11-14 | ZS-14 | 模型管理：删除内置模型指南、厂商只保留 `generic`、管理员创建全员可见模型、编辑不再清空 `managed_by`。 |
 | 2026-11-15 | ZS-16 | 登录改用户名；注册/成员/邀请/管理员操作改手机号（复用 `email` 列，零 DDL）。 |
 | 2026-11-15 | ZS-17 | MCP Server 副标题改为「供 ZEngine 直接连接」。 |
+| 2026-11-15 | ZS-18 | 知识库设置：移除「如何启用知识图谱？」；数据源只保留钉钉文档与 GitLab。 |
+| 2026-11-16 | ZS-19 | 镜像/容器改名 `jsnx/zsource-*`；沙箱默认镜像与前端默认后端同步。 |
 
 ---
 
@@ -514,3 +516,44 @@
 | `frontend/src/i18n/locales/zh-CN.ts`、`en-US.ts` | 设置 → MCP Server 副标题由「供 Claude Desktop、Cursor、Claude Code 等 MCP 客户端直接连接」改为「供 ZEngine 直接连接」 |
 
 **未改**：同页接入片段里的 Cursor / VS Code / Claude Code / Claude Desktop 说明是真实操作步骤，保持原样。后续零散文案调整统一记在本条。
+
+---
+
+## ZS-18 知识库设置精简（知识图谱 / 数据源）
+
+| 文件 | 改法 |
+| --- | --- |
+| `frontend/src/views/knowledge/settings/GraphSettings.vue` | 删除「如何启用知识图谱？」按钮，以及随之无用的 `handleOpenGraphGuide`、`graphGuideUrl`、`docsUrl` import |
+| `frontend/src/views/knowledge/settings/DataSourceEditorDialog.vue` | 新建数据源的连接器类型只展示 `dingtalk`（钉钉文档）与 `gitlab`：模板改为遍历 `visibleConnectorDefs`；`connectorDefs` 保留全量，编辑已有数据源仍可解析字段 |
+
+**注意**
+
+- 连接器只过滤「新建」入口；已有其他类型的数据源卡片、图标与字段配置仍能正常显示/编辑。
+- `graphSettings.howToEnable` 文案键保留（其他语言仍在用，且删除键会触发 i18n 审计）。
+
+**风险**：低（纯前端展示裁剪）。
+
+---
+
+## ZS-19 镜像与容器改名（weknora → zsource / wechatopenai → jsnx）
+
+**目标**：部署侧镜像名、容器名统一为 `jsnx/zsource-*`，与产品名一致；沙箱默认镜像与前端默认后端同步。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `docker-compose.yml` | 4 个构建镜像改为 `jsnx/zsource-{ui,app,sandbox,docreader}:${WEKNORA_VERSION:-latest}`；`weknora-odl-hybrid:local` → `jsnx/zsource-odl-hybrid:local`；22 处 `container_name: WeKnora-*` → `ZSource-*`（含 postgres/redis/minio/neo4j 等第三方容器）；注释中的旧容器名同步。`mcp` 服务**不写 `image:`**，保持上游行为（镜像名由 compose 按目录推导为 `weknora-mcp`，避免 `pull` 依赖 registry） |
+| `Makefile` | `DOCKER_IMAGE`、各 `docker build -t`、帮助文案 → `jsnx/zsource-*` |
+| `scripts/build_images.sh` | 4 个镜像及 `cube` / `desktop` 变体标签、日志文案 → `jsnx/zsource-*` |
+| `internal/sandbox/sandbox.go` | `DefaultDockerImage` 等 4 个默认镜像常量 → `jsnx/zsource-sandbox:main*`（`template_catalog.go` 依赖它判定标准模板） |
+| `frontend/src/components/SandboxConfigEditorDrawer.vue` | `defaultDockerImage` 同步为 `jsnx/zsource-sandbox:main`；新建沙箱配置的默认后端改为 `docker`（Docker 能力未开启时回退 `cube`） |
+
+**行为与注意**
+
+- `WEKNORA_VERSION` 环境变量名保持不变，避免改 `.env`；compose 里只替换镜像仓库名。
+- 本地沙箱默认镜像从 `wechatopenai/weknora-sandbox:main` 变为 `jsnx/zsource-sandbox:main`，需按新名构建（`make docker-build-*` 或 `scripts/build_images.sh`）后再启用 Docker 沙箱。
+- 已有环境需 `docker compose down` 后重新 up；旧镜像/旧容器名不会自动清理。
+- **未改**：`WeKnora-network` 网络名、SearXNG 的 `INSTANCE_NAME=weknora-searxng` 与默认 secret、`.github/workflows/docker-image.yml`（不用于本部署发布）、`WEKNORA_*` 环境变量、`mcp` 服务的自动镜像名（`weknora-mcp`，只在 `docker images` 里可见，不影响运行）。
+
+**风险**：低（部署命名；需要重建镜像与容器）。

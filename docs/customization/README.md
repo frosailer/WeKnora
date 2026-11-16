@@ -56,12 +56,14 @@ docs/customization/
 | ZS-15 | 隐藏云解析引擎 + 移除沙箱文档链接 | `config/parserEngines.ts`、`stores/editorResources.ts`、`ParserEngineSettings.vue`、`SandboxSettings.vue`、`SandboxConfigEditorDrawer.vue` | 低 | 已实施 |
 | ZS-16 | 用户名登录 + 手机号注册（复用 email 列） | `internal/types/user.go`、`internal/application/service/user.go`、`internal/handler/{auth,tenant_member,tenant_invitation,auth_register_by_invite,system}.go`、`types/organization.go`、`Login.vue`、`api/auth`、`TenantMembers.vue`、`CreateUserDialog.vue`、`ResetPasswordDialog.vue`、i18n | 中（认证与用户标识） | 已实施 |
 | ZS-17 | 界面文案微调（MCP Server 副标题改为 ZEngine） | `i18n/locales/zh-CN.ts`、`en-US.ts` | 低 | 已实施 |
+| ZS-18 | 知识库设置精简（移除图谱引导、数据源只留钉钉/GitLab） | `GraphSettings.vue`、`DataSourceEditorDialog.vue` | 低 | 已实施 |
+| ZS-19 | 镜像/容器改名 `jsnx/zsource-*` | `docker-compose.yml`、`Makefile`、`scripts/build_images.sh`、`internal/sandbox/sandbox.go`、`SandboxConfigEditorDrawer.vue` | 低（需重建镜像与容器） | 已实施 |
 
 ## 4.1 已确认的决策（2026-11-13）
 
 | 决策点 | 结论 |
 | --- | --- |
-| 实施范围 | 全部已实施（ZS-01 ~ ZS-17） |
+| 实施范围 | 全部已实施（ZS-01 ~ ZS-19） |
 | 账号体系 | 用户名 + 密码登录；注册与成员查找用手机号（复用 `users.email` 列，零 DDL） |
 | 模型厂商 | 厂商下拉只保留「自定义 (OpenAI 兼容接口)」，其余厂商不注册 |
 | 全员可见模型 | 系统管理员创建模型时可勾选「全员可见」（`is_builtin=true`）；编辑模型不改 `managed_by` |
@@ -99,6 +101,14 @@ docs/customization/
 - `frontend/src/views/settings/GeneralSettings.vue`（语言仅中英）
 - `frontend/src/views/settings/ParserEngineSettings.vue`、`frontend/src/views/knowledge/settings/DataSourceSettings.vue`（硬编码品牌绿）
 - `frontend/src/views/knowledge/components/FAQEntryManager.vue`、`frontend/src/views/knowledge/settings/chunkingSamples.ts`（示例文案）
+- `frontend/src/views/knowledge/settings/GraphSettings.vue`、`DataSourceEditorDialog.vue`（移除图谱启用引导；新建数据源只保留钉钉文档 / GitLab）
+
+**部署命名（ZS-19）**
+
+- `docker-compose.yml`（镜像 `jsnx/zsource-*`、容器 `ZSource-*`）
+- `Makefile`、`scripts/build_images.sh`（构建标签）
+- `internal/sandbox/sandbox.go`（沙箱默认镜像）
+- `frontend/src/components/SandboxConfigEditorDrawer.vue`（默认镜像 + 新建默认 Docker 后端）
 - `frontend/src/components/UserMenu.vue`（去掉「帮助与文档」「GitHub」）
 - `frontend/src/views/settings/TenantMembers.vue`（去掉「了解 RBAC」）
 - `frontend/src/components/IMChannelPanel.vue`（平台只留钉钉 / 企业微信，钉钉首位）
@@ -142,7 +152,7 @@ docs/customization/
 
 ## 5.1 改动面评估
 
-共 **109 个文件**（前端 71、后端 Go 21、YAML 13、变更文档 4）。逻辑改动集中在 6 处入口裁剪（纯删除，不新增分支）和 1 条深色模式 logo 反色规则；其余全部是字符串 / 颜色 / 资源替换。
+共 **115 个文件**（前端 73、后端 Go 22、YAML 13、部署脚本 3、变更文档 4）。逻辑改动集中在 6 处入口裁剪（纯删除，不新增分支）和 1 条深色模式 logo 反色规则；其余全部是字符串 / 颜色 / 资源替换。
 
 | 类别 | 文件 | 是否必需 | 上游冲突面 | 可再压缩吗 |
 | --- | --- | --- | --- | --- |
@@ -199,6 +209,10 @@ go build ./...
 - [ ] 浏览器控制台无新增报错，前端 network 无 4xx/5xx 激增
 - [ ] 设置 → 模型管理：无「查看内置模型管理指南」、无「模型目录」入口；添加模型时厂商下拉只有「自定义 (OpenAI 兼容接口)」，模型名称为纯文本输入且无提示字
 - [ ] 设置 → 系统管理：无「模型目录」菜单
+- [ ] `docker images` / `docker ps` 中的本产品镜像与容器均为 `jsnx/zsource-*` / `ZSource-*`
+- [ ] 设置 → 沙箱后端 → 添加配置：默认类型为 Docker
+- [ ] 知识库设置 → 知识图谱：无「如何启用知识图谱？」按钮
+- [ ] 知识库设置 → 数据源：新建时只有钉钉文档 / GitLab 两个连接器
 - [ ] 设置 → 解析引擎：无 MinerU Cloud / PaddleOCR-VL Cloud / 智源云
 - [ ] 知识库解析设置、附件上传：同样不再出现上述云解析引擎
 - [ ] 设置 → 沙箱配置：问号弹层无「集群搭建指南」，配置抽屉无「Cube API Key 说明」「构建模板」两条文档链接（E2B 仪表盘链接保留）

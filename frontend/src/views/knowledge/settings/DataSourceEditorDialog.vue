@@ -785,6 +785,16 @@ const connectorDefs = computed<ConnectorDef[]>(() => [
 ])
 
 
+/**
+ * 本部署只提供钉钉文档与 GitLab 两个连接器。
+ * `connectorDefs` 保留全量定义：编辑已有数据源时仍要靠它取字段配置，
+ * 这里只过滤「新建」时的类型选择卡片。
+ */
+const VISIBLE_CONNECTOR_TYPES = new Set(['dingtalk', 'gitlab'])
+const visibleConnectorDefs = computed(() =>
+  connectorDefs.value.filter(def => VISIBLE_CONNECTOR_TYPES.has(def.type)),
+)
+
 const currentDef = computed(() => connectorDefs.value.find(d => d.type === form.value.type))
 
 const displayedCredentialFields = computed(() => {
@@ -1620,7 +1630,7 @@ const drawerConfirmText = computed(() => {
       <h4 class="setting-drawer__section-title">{{ t('datasource.step.selectType') }}</h4>
       <div class="ds-type-grid">
         <button
-          v-for="def in connectorDefs"
+          v-for="def in visibleConnectorDefs"
           :key="def.type"
           type="button"
           :class="['ds-type-card', { disabled: !def.available }]"

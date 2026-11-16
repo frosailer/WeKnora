@@ -831,7 +831,7 @@ const isMaskedSecret = (value?: string) => value === secretPlaceholder
 // Mirrors DefaultDockerImage on the server, including why it tracks main
 // instead of latest: the latest tag still carries an image whose /workspace
 // the sandbox account cannot write.
-const defaultDockerImage = 'wechatopenai/weknora-sandbox:main'
+const defaultDockerImage = 'jsnx/zsource-sandbox:main'
 
 const e2bApiKeysUrl = 'https://e2b.dev/dashboard?tab=keys'
 
@@ -1168,7 +1168,8 @@ const affectedSessionCount = computed(() => conflict.value?.inventory?.session_i
 function defaultBackendType(): string {
   const fromRecord = props.record?.config?.sandbox_type || props.presetType || ''
   if (isNamedSandboxBackend(fromRecord)) return fromRecord
-  return 'cube'
+  // 本部署默认使用 Docker 后端；该能力未开启时退回原来的 Cube。
+  return dockerBackendEnabled.value ? 'docker' : 'cube'
 }
 
 function reset() {
