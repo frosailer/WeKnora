@@ -292,7 +292,16 @@ const dockerBackendEnabled = computed(() =>
   deploymentCapabilities.isSupported('settings.sandbox.docker'),
 )
 
-const backendTypes = [...NAMED_SANDBOX_BACKEND_TYPES]
+// 本部署默认 Docker 后端：类型标签里把 Docker 排在最前（「全部」仍保留在最左）。
+const backendTypes = (() => {
+  const types: string[] = [...NAMED_SANDBOX_BACKEND_TYPES]
+  const dockerIndex = types.indexOf('docker')
+  if (dockerIndex > 0) {
+    types.splice(dockerIndex, 1)
+    types.unshift('docker')
+  }
+  return types
+})()
 
 const dockerTabDisabled = computed(() =>
   activeType.value === 'docker' && !dockerBackendEnabled.value,

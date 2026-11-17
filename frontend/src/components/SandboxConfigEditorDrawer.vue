@@ -835,8 +835,19 @@ const defaultDockerImage = 'jsnx/zsource-sandbox:main'
 
 const e2bApiKeysUrl = 'https://e2b.dev/dashboard?tab=keys'
 
+/** 本部署默认 Docker 后端，因此把 Docker 移到选项第一位（其余保持上游顺序）。 */
+const orderedBackendTypes = (): string[] => {
+  const types: string[] = [...NAMED_SANDBOX_BACKEND_TYPES]
+  const dockerIndex = types.indexOf('docker')
+  if (dockerIndex > 0) {
+    types.splice(dockerIndex, 1)
+    types.unshift('docker')
+  }
+  return types
+}
+
 const backendOptions = computed(() => {
-  const types = [...NAMED_SANDBOX_BACKEND_TYPES]
+  const types = orderedBackendTypes()
   if (dockerBackendEnabled.value || backend.value === 'docker') return types
   return types.filter((type) => type !== 'docker')
 })

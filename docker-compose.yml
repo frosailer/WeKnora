@@ -30,7 +30,7 @@ services:
       app:
         condition: service_healthy
     networks:
-      - WeKnora-network
+      - ZSource-network
     restart: unless-stopped
 
   app:
@@ -62,7 +62,7 @@ services:
       # Optional: declarative built-in models. Copy config/builtin_models.yaml.example
       # to config/builtin_models.yaml, edit it for your deployment, then
       # uncomment the line below. See website-docs/03-features/06-models.md.
-      # - ./config/builtin_models.yaml:/app/config/builtin_models.yaml:ro
+      - ./config/builtin_models.yaml:/app/config/builtin_models.yaml:ro
       # Optional: model catalog overlay (extra vendors / model overrides).
       # Copy config/models.json.example to config/models.json, then
       # - ./config/models.json:/app/config/models.json:ro
@@ -414,7 +414,7 @@ services:
       docreader:
         condition: service_healthy
     networks:
-      - WeKnora-network
+      - ZSource-network
     restart: unless-stopped
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -448,7 +448,7 @@ services:
         - COMMIT_ID_ARG=${DOCREADER_COMMIT_ID:-unknown}
     container_name: ZSource-docreader
     # docreader gRPC ships without auth/TLS and is only consumed by the app
-    # container over the WeKnora-network (DOCREADER_ADDR defaults to
+    # container over the ZSource-network (DOCREADER_ADDR defaults to
     # docreader:50051), so we don't publish 50051 to the host. `expose` keeps
     # the port reachable inside the compose network for documentation only.
     # If you need to call docreader from outside the host (e.g. for debugging),
@@ -567,7 +567,7 @@ services:
       retries: 3
       start_period: 60s
     networks:
-      - WeKnora-network
+      - ZSource-network
     restart: unless-stopped
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -587,7 +587,7 @@ services:
     environment:
       - ODL_HYBRID_EXTRA_ARGS=${ODL_HYBRID_EXTRA_ARGS:---no-ocr}
     networks:
-      - WeKnora-network
+      - ZSource-network
     restart: unless-stopped
 
   # 修改的PostgreSQL配置
@@ -601,7 +601,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     networks:
-      - WeKnora-network
+      - ZSource-network
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
       interval: 10s # 增加时间间隔
@@ -618,7 +618,7 @@ services:
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
     restart: always
     networks:
-      - WeKnora-network
+      - ZSource-network
 
   # One-shot init: copy the read-only template settings.yml into a named volume
   # before searxng starts. Necessary because the searxng entrypoint sed-replaces
@@ -634,7 +634,7 @@ services:
       - searxng_config:/etc/searxng
     restart: "no"
     networks:
-      - WeKnora-network
+      - ZSource-network
     profiles:
       - searxng
       - full
@@ -667,7 +667,7 @@ services:
       searxng-init:
         condition: service_completed_successfully
     networks:
-      - WeKnora-network
+      - ZSource-network
     profiles:
       - searxng
       - full
@@ -690,7 +690,7 @@ services:
       timeout: 20s
       retries: 3
     networks:
-      - WeKnora-network
+      - ZSource-network
     profiles:
       - minio
       - full
@@ -711,7 +711,7 @@ services:
       - "7687:7687"
     restart: always
     networks:
-      - WeKnora-network
+      - ZSource-network
     profiles:
       - neo4j
       - full
@@ -725,7 +725,7 @@ services:
     volumes:
       - qdrant_data:/qdrant/storage
     networks:
-      - WeKnora-network
+      - ZSource-network
     restart: unless-stopped
     profiles:
       - qdrant
@@ -754,7 +754,7 @@ services:
     volumes:
       - milvus_data:/var/lib/milvus
     networks:
-      - WeKnora-network
+      - ZSource-network
     restart: unless-stopped
     profiles:
       - milvus
@@ -777,7 +777,7 @@ services:
     volumes:
       - weaviate_data:/var/lib/weaviate
     networks:
-      - WeKnora-network
+      - ZSource-network
     restart: unless-stopped
     profiles:
       - weaviate
@@ -812,7 +812,7 @@ services:
       - doris_fe_meta:/opt/apache-doris/fe/doris-meta
       - doris_fe_log:/opt/apache-doris/fe/log
     networks:
-      - WeKnora-network
+      - ZSource-network
     restart: unless-stopped
     profiles:
       - doris
@@ -832,7 +832,7 @@ services:
       - doris_be_storage:/opt/apache-doris/be/storage
       - doris_be_log:/opt/apache-doris/be/log
     networks:
-      - WeKnora-network
+      - ZSource-network
     restart: unless-stopped
     profiles:
       - doris
@@ -896,7 +896,7 @@ services:
         fi
         echo "[langfuse-db-init] done."
     networks:
-      - WeKnora-network
+      - ZSource-network
     restart: "no"
     profiles:
       - langfuse
@@ -921,7 +921,7 @@ services:
       retries: 10
       start_period: 10s
     networks:
-      - WeKnora-network
+      - ZSource-network
     profiles:
       - langfuse
       - full
@@ -949,7 +949,7 @@ services:
       timeout: 10s
       retries: 5
     networks:
-      - WeKnora-network
+      - ZSource-network
     profiles:
       - langfuse
       - full
@@ -1021,7 +1021,7 @@ services:
       LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
       LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
     networks:
-      - WeKnora-network
+      - ZSource-network
     profiles:
       - langfuse
       - full
@@ -1063,7 +1063,7 @@ services:
       LANGFUSE_INIT_USER_NAME: ${LANGFUSE_INIT_USER_NAME:-}
       LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_INIT_USER_PASSWORD:-}
     networks:
-      - WeKnora-network
+      - ZSource-network
     profiles:
       - langfuse
       - full
@@ -1089,13 +1089,13 @@ services:
       app:
         condition: service_healthy
     networks:
-      - WeKnora-network
+      - ZSource-network
     restart: unless-stopped
     profiles:
       - full
 
 networks:
-  WeKnora-network:
+  ZSource-network:
     driver: bridge
 
 volumes:
