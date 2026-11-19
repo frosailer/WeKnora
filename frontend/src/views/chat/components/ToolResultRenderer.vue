@@ -103,8 +103,8 @@
     />
 
     <WeKnoraDocResult
-      v-else-if="displayType === 'search_weknora_docs' || displayType === 'read_weknora_doc'"
-      :mode="displayType === 'read_weknora_doc' ? 'read' : 'search'"
+      v-else-if="displayType === 'search_zsource_docs' || displayType === 'read_zsource_doc'"
+      :mode="displayType === 'read_zsource_doc' ? 'read' : 'search'"
       :output="output" :data="toolData" :success="success"
     />
 

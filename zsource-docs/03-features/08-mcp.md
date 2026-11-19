@@ -1,0 +1,446 @@
+# MCP（Model Context Protocol）集成
+
+MCP 用于智能体与外部工具之间的连接。智源支持接入外部 MCP 服务，也提供独立 MCP Server 供其他客户端调用：
+
+1. **智源作为 MCP 客户端**：在「工具箱 → MCP服务」中接入任意外部 MCP server（SSE / Streamable HTTP），其工具通过目录按需加载，供 Agent 在对话中调用。支持 API Key / Bearer / OAuth 2.0（含动态客户端注册与 PKCE，也可填写预注册客户端；支持以 JWT Bearer 断言代用户获取 token）三种认证策略、按工具粒度的启停与人工审批，以及会话内（in-conversation）OAuth 授权。
+2. **智源作为 MCP Server**：在「设置 → 发布集成 → MCP Server」中为当前空间创建一个或多个 MCP 端点，每个端点有独立的令牌、知识库范围和工具清单，支持 Streamable HTTP 和 Bearer 请求头的客户端可直接连接，无需额外部署桥接进程；具体配置方式见下方说明。仓库 `mcp-server/` 目录下的 Python 服务是旧方案，已标记弃用。
+
+接入外部服务可扩展智源智能体的工具；运行智源 MCP Server 可让外部客户端使用知识库检索、问答和管理能力。
+
+**重排模型取决于调用的工具。** 接入外部 MCP 服务本身不需要配置 Rerank。智能推理 Agent 启用知识库范围和内置 `search_knowledge` 时，需在该 Agent 的模型设置里配置 Rerank。默认内置工具包含 `search_knowledge`。如果只使用外部 MCP，可将知识库范围设为「不使用知识库」，或在内置工具中取消勾选 `search_knowledge`。
+
+外部客户端直连智源内置 MCP Server 时，端点的 `search_knowledge` 和 `grep_chunks` 无需配置 Rerank。`ask` 调用端点配置的 Agent 或快速问答，沿用相应模式的模型设置。
+
+空间 Admin 在侧边栏「工具箱 → MCP服务」新建服务（旧的「设置 → MCP 服务」链接会自动跳转到这里），填好连接后同步工具并写使用说明，再在智能体中选择所需服务。需要控制写入或外发操作时，可为相应工具开启人工审批，调用前会显示确认卡片。
+
+连接方式、认证配置和工具范围如下。
+
+---
+
+## 接入外部工具
+
+MCP 管理页支持按服务名称和卡片显示的用途说明搜索。搜索忽略大小写，空格分隔的关键词需全部匹配；未填写用途说明时搜索服务描述。无匹配结果时可清空搜索。
+
+新建服务分两步：
+
+1. **连接配置**：填写名称和服务 URL，选择 SSE 或 Streamable HTTP 传输，并配置认证（无 / 自定义 Header、API Key / Token、OAuth 2.0）和超时、重试。也可以用「从代码导入」粘贴标准 `mcpServers` JSON 自动填表；只含 `command` / `args` 的 stdio 配置不支持。保存后可测试连接；OAuth 服务点「去授权」时会先自动保存，再按当前用户发起授权。
+2. **工具与用途说明**：连接并拉取 Tools，系统会保存完整的工具描述和参数定义；再填写「使用说明」，说明服务用途、适用场景和关键约束。已同步工具后可点「AI 生成」，根据已启用的工具生成一段精简说明，检查后保存。工具列表中可逐个设置「启用工具」和「调用需审批」，修改即时生效，刷新目录不会覆盖这些设置。
+
+模型先读取服务的使用说明，再按需加载具体工具，所以使用说明直接影响 Agent 能否选对服务。OAuth 服务按调用者分别授权。工具需要审批时，在对话中检查参数并确认；单独停用某个工具后，运行时不会执行该工具。智源的 MCP 客户端不支持 stdio 传输。
+
+工具人工审批通过后，如果 OAuth 尚未授权或已经失效，对话会继续给出 OAuth 授权入口；工具审批与第三方授权是两个独立步骤。
+
+### 示例：百智云浏览器的账户与资源管理
+
+适用于希望在对话中查询和管理云浏览器资源的用户，需要自行开通服务并取得 API Key；云浏览器运行费用与模型费用分别计算。
+
+此连接由空间管理员配置。新服务可能被使用「全部 MCP 服务」的智能体发现；接入前先检查
+这些智能体的使用范围，将服务只分配给获准使用该百智账户的智能体。共享此连接不等于
+每位空间成员各有独立的百智账户，需要隔离时应分别配置获授权的账户和连接。
+
+在「工具箱 → MCP服务」新建服务，通过「从代码导入」粘贴：
+
+```json
+{
+  "mcpServers": {
+    "baizhi-cloud-browser": {
+      "type": "http",
+      "url": "https://capybrowser.app.baizhi.cloud/mcp",
+      "headers": {
+        "Authorization": "Bearer <YOUR_CAPY_API_KEY>"
+      }
+    }
+  }
+}
+```
+
+将 `<YOUR_CAPY_API_KEY>` 替换为你自己的 Key。导入后核对传输为 Streamable HTTP，认证为
+「API Key / Token」，请求头名称为 `Authorization`，密钥值为 `Bearer ` 加完整 Key。
+`Bearer` 后有一个空格；不要只填 `Bearer`，也不要重复添加前缀。此表单不会自动展开
+`${CAPY_API_KEY}` 等环境变量占位符。Key 会交给你部署的智源后端，并在工具请求中
+发送到百智云服务；不要把填过真实 Key 的配置放进公开文档或共享聊天。
+
+保存后测试连接、同步工具，初次验证仅启用 `browser_auth_check`，暂时禁用其余工具。
+填写使用说明，例如「仅在用户要求管理百智云浏览器资源时使用；先校验凭据，创建运行前
+确认账户和费用，结束时停止本次创建的运行并核对释放状态」。在测试智能体中选中此服务，发送：
+
+> 只调用一次 browser_auth_check，仅报告校验成功或失败，不复述账户详情，不创建浏览器运行。
+
+发现工具或账户校验成功，仅表示连接可用。此 MCP 负责云资源管理；页面导航、点击等操作需要另接兼容的 CDP 客户端。它不会自动把智源的 BrowserSkill 或本地 Chrome 连接到云端。
+
+移除连接前，停止自己为本次任务创建的运行，并确认其状态为 `released`；停止失败时先保留
+运行标识并通过百智控制台处理。禁用工具、删除 MCP 服务或关闭聊天均不会自动释放云运行。
+仅做上述账户校验时无需创建或释放运行。
+
+## 供外部客户端调用
+
+在「设置 → 发布集成 → MCP Server」新建端点：填写名称、选择可访问的知识库（留空为全部）、勾选要暴露的工具，并按需指定 `ask` 使用的默认 Agent（留空时使用内置快速问答）和每分钟调用上限（默认 60 次）。创建后会一次性展示令牌和地址 `/mcp/<endpoint_id>`，页面给出 Cursor 可用的 `mcpServers` JSON、VS Code 专用的 `servers` JSON、Claude Code 的一行命令，以及 STDIO 备用配置。将 VS Code 选项卡中的 JSON 写入工作区的 `.vscode/mcp.json`；若已有配置，请将对应条目合并到现有 `servers` 对象中，保留其他服务。该配置使用 `type: "http"`、端点 URL 和 `Authorization` 请求头，无需桥接进程。Claude Desktop 需在自定义连接器中填写可访问的 HTTPS 地址，并在可用时选择「无需登录」和 Request headers；该请求头功能为有限开放的测试版，并非所有组织都可用。
+
+使用自定义反向代理时，除 `/api/` 外，还需将 `/mcp/` 原路径转发到智源后端，保留 `Authorization` 和 MCP 协议头，并关闭响应缓冲、为长连接设置足够的读写超时。仓库自带的 Nginx、Vite 开发及预览配置已包含该代理，可直接使用网站域名连接，无需另行暴露后端 8080 端口。
+
+一个空间可以创建多个端点。例如给客服团队一个只开检索和问答、只看两个知识库的端点，给内容团队另一个开了写入工具的端点。令牌可随时轮换，端点可随时停用，删除端点后使用它的客户端立即断开。
+
+端点暴露的工具按四组勾选，默认只开只读工具：
+
+| 组 | 工具 | 说明 |
+|---|---|---|
+| 检索与阅读 | `list_knowledge_bases`、`search_knowledge`、`grep_chunks`、`list_documents`、`read_document` | 知识库参数同时接受 ID 或名称；`search_knowledge` 用 `mode`（hybrid / semantic / keyword）选择检索方式并可设 `limit`（默认 10，上限 30）；`grep_chunks` 保持大小写不敏感的正则语义：从模式里提取字面词作为关键词索引的检索词（没有关键词索引的库改用语义索引取候选），再逐条用正则校验，返回的分块都匹配该模式；不含任何字面词的模式（如 `^\d+$`）会被拒绝；`read_document` 无 `query` 时按 `offset` / `limit` 翻页；传入 `query` 时按空白分词，不区分大小写，同一分块必须包含所有词，顺序不限 |
+| 问答 | `ask` | 只运行端点配置的默认 Agent（客户端不能自选 Agent；未配置时使用内置快速问答），服务端自动建会话，返回带引用的完整回答和 `session_id`，续聊时传回即可；不开启联网搜索 |
+| Wiki | `wiki_search`、`wiki_read_page`、`wiki_index` | 只对开启了 Wiki 的知识库生效；`wiki_search` 的 `query` 保持原有的正则语义（大小写不敏感），不是合法正则的文本按字面匹配；`regex=false` 强制字面匹配，`regex=true` 要求合法正则 |
+| 写入 | `add_document`、`update_document`、`delete_document` | 默认关闭；支持 Markdown 文本或 URL 导入 |
+
+`search_knowledge` 可通过可选的 `knowledge_ids` 字符串数组限定文档范围，三种 `mode` 均支持。先用 `list_documents` 或搜索结果取得真实文档 ID，再传入这些 ID；文档过滤在召回和候选数截断之前生效，同库其他文档不会参与此次检索。省略该参数时沿用整库检索。传入时数组必须非空，且不能包含空白 ID；ID 两端空白会被去除，重复 ID 自动去重。
+
+若同时传入 `knowledge_base_ids`，每个文档都必须属于所选知识库；仅检索这些文档，不会额外搜索所选库里的其他文档。不存在的文档、越权文档、与知识库选择冲突的文档或没有向量/关键词索引的文档都会返回错误，整次调用不会退回整库检索。共享知识库沿用端点授权和所属空间校验。
+
+例如，假设 `list_documents` 已返回 `doc-a` 和 `doc-b`，`tools/call` 的参数可以写为：
+
+```json
+{
+  "name": "search_knowledge",
+  "arguments": {
+    "query": "合同价格",
+    "mode": "hybrid",
+    "knowledge_ids": ["doc-a", "doc-b"],
+    "limit": 10
+  }
+}
+```
+
+`search_knowledge` 的结构化结果 `results[].chunk_type` 和文本结果的 `chunk_type` 属性保留命中片段的原始类型，例如 `text`、`summary`、`image_ocr`、`image_caption` 或 `image_vector`。空字符串表示类型未知，不能据此认定为原文；客户端可据类型决定是否补读文档正文。
+
+现有 MCP 工具的返回结果会复用 REST/IM 的资源链接转换：正文、Wiki 内容以及结构化数据中的图片引用，都会在权限校验后转换为可直接访问的 HTTP(S) 链接，不需要新增工具或修改端点工具清单。`ask` 的 `references[].images` 保留图片 URL、caption 和 OCR 文本，文本引用列表也包含图片链接，避免正文摘要截断后丢失图片信息。
+
+本地或私有存储请配置外部客户端可访问的 `APP_EXTERNAL_URL`，并确保反向代理转发 `/r/`。`resource://` 图片沿用有时效的 `/r/<token>` 链接；其他存储地址使用对应存储服务生成的 HTTP(S) URL。一次工具调用中同一资源只转换一次，返回链接不写回文档或会话记录。无法生成可访问链接时保留原引用，不中断文本结果。
+
+生成链接前会重新检查端点知识库范围、共享权限、资源所属空间和有效文档绑定，沿用知识库图片预览的权限规则；未限定知识库的端点按调用者可查看的知识库判断，因此 `ask` 通过智能体检索到的共享知识库图片同样可以转换；原始上传文件不会因为出现在结果文本中就获得下载链接。已有绑定的历史存储路径可以转换。对于缺少图片绑定的历史文档，需要由有权限的管理员重新解析文档，完成后重新检索；不能仅凭可编辑的正文或 `image_info` 自动补授文件权限。
+
+`read_document` 的 `offset` 是文档阅读顺序中从 0 开始的位置，不是 chunk index。无 `query` 时，`limit` 默认 20、最多 100，输出预算可能减少每页片段数。`query` 模式不使用 `limit`，每次最多返回 20 个匹配，并附加每个匹配前后各一个分块作为上下文，重叠上下文会去重，且受输出预算限制。返回 `truncated=true` 时，用响应中的 `next_offset` 作为下一次的 `offset`，并保留原 `query` 继续读取。
+
+> **`grep_chunks` 的召回有上限。** 它基于索引取候选，每次最多 30 条，再用正则筛选，所以返回的每条都匹配模式，但不保证穷尽：库里存在的匹配也可能没进候选池。容易漏的情况有三类：`foo.*bar` 这类组合模式，候选按 foo、bar 的相关度排序，真正相邻出现的分块可能排不进前 30；`C++` 这类几乎只剩符号的模式，抽出的字面词只有 `C`，在索引里几乎没有区分度；没有关键词索引的库改用语义索引取候选，字面匹配更依赖运气。旧实现对 chunks 表做全表正则扫描，能保证"有就能找到"，但数据量大时代价过高，已经移除。需要在某篇文档里穷尽查找时，用 `read_document` 的 `query`，它会顺序扫完整篇文档。
+
+工具实现直接复用 Agent 的原生工具（`internal/agent/tools/`），鉴权复用 API Key 的作用域模型：端点被换算成一把仅含 retrieve / chat / ingest 等能力、限定知识库范围的作用域，所以后端各服务对它的检查与对受限 API Key 完全一致。实现细节见下方内置 MCP Server 参考。
+
+## 接入方式对照
+
+| 维度 | 智源作为 MCP 客户端 | 智源作为 MCP Server |
+|---|---|---|
+| 代码位置 | `internal/mcp/` + handler/service/repository + `internal/agent/tools/` | `internal/mcpserver/` + `internal/middleware/mcp_endpoint_auth.go` + `internal/handler/mcp_endpoint.go` |
+| 协议库 | `github.com/mark3labs/mcp-go`（client） | `github.com/mark3labs/mcp-go`（server，Streamable HTTP，无状态模式） |
+| 传输 | SSE、Streamable HTTP（stdio 因安全禁用） | Streamable HTTP；无法使用原生 HTTP/Bearer 时，可用 `mcp-remote@0.15.1` 作为 STDIO 备用配置 |
+| 认证 | API Key / Bearer / OAuth 2.0（DCR + PKCE，token AES 加密、按 principal 隔离） | 入站 `Authorization: Bearer mcp_…`，每个端点独立令牌（SHA-256 存储，可轮换） |
+| 安全控制 | 工具级人工审批、SSRF 校验、不可信输出前缀、DTO 级密钥隔离 | 端点级工具白名单（列表与调用双重校验）、知识库范围、每分钟限流、令牌只展示一次 |
+| 消费者 | 智源 Agent（对话中自动调用） | Claude Desktop / Cursor / Claude Code /ZEngine 等任意 MCP 客户端 |
+
+## 配置与实现参考
+
+### MCP 客户端参考
+
+#### 总体架构
+
+MCP 客户端相关代码分布：
+
+| 层 | 路径 | 职责 |
+|---|---|---|
+| 协议客户端 | `internal/mcp/client.go`、`types.go`、`errors.go` | 基于 `github.com/mark3labs/mcp-go` 封装 `MCPClient` 接口（Connect / Initialize / ListTools / CallTool / ListResources / ReadResource） |
+| 连接管理 | `internal/mcp/manager.go` | `MCPManager` 缓存并复用连接，OAuth 服务按 principal 隔离连接 |
+| OAuth | `internal/mcp/oauth_manager.go`、`oauth_lifecycle.go`、`oauth_state.go`、`oauth_tokenstore.go` | 授权码流程编排、token 生命周期与刷新、in-flight state 存储、token 持久化 |
+| 数据模型 | `internal/types/mcp.go`、`internal/types/mcp_oauth.go` | `MCPService`、`MCPAuthConfig`、`MCPToolApproval`、`MCPOAuthClient`、`MCPOAuthToken`（含 AES 加密钩子） |
+| HTTP 层 | `internal/handler/mcp_service.go`、`mcp_credentials.go`、`mcp_oauth.go`、`internal/handler/dto/mcp.go` | MCP 服务 CRUD、凭据子资源、OAuth 授权与审批解除接口；DTO 保证响应不泄露密钥 |
+| 业务层 | `internal/application/service/mcp_service.go`、`mcp_tool_approval_service.go` | 服务增删改查、连接测试、凭据变更后的连接回收、审批策略 |
+| 仓储层 | `internal/application/repository/mcp_service.go`、`mcp_oauth.go`、`mcp_tool_approval_repository.go` | GORM 持久化（`mcp_services` / `mcp_oauth_clients` / `mcp_oauth_tokens` / 工具审批表） |
+| Agent 集成 | `internal/agent/tools/mcp_tool.go`、`mcp_oauth.go`、`internal/agent/approval/gate.go` | MCP 工具包装为 Agent Tool、人工审批门（Gate）、会话内 OAuth 等待 |
+
+```mermaid
+flowchart TB
+    subgraph AgentLayer["Agent 引擎"]
+        AR["ToolRegistry"]
+        MT["MCPTool<br/>（internal/agent/tools/mcp_tool.go）"]
+        GATE["approval.Gate<br/>（人工审批 / OAuth 等待）"]
+    end
+    subgraph MCPPkg["internal/mcp"]
+        MGR["MCPManager<br/>（连接缓存，OAuth 按 principal 分键）"]
+        CLI["mcpGoClient<br/>（mark3labs/mcp-go 封装）"]
+        OM["OAuthManager<br/>（发现 + 动态注册 + PKCE）"]
+        ORT["oauthRuntime<br/>（token 检查 / 带租约刷新）"]
+        TS["managedTokenStore<br/>（per-principal token 存取）"]
+    end
+    subgraph Storage["持久化"]
+        DB[("PostgreSQL<br/>mcp_services / mcp_oauth_clients / mcp_oauth_tokens<br/>（AES-256-GCM 加密密钥字段）")]
+        RDS[("Redis<br/>OAuth state（TTL 10 分钟）<br/>审批跨实例 Pub/Sub")]
+    end
+    EXT["外部 MCP Server<br/>（SSE / Streamable HTTP）"]
+    AS["OAuth 授权服务器"]
+
+    AR --> MT
+    MT -->|"NeedsApproval / RequestAndWait"| GATE
+    MT -->|"GetOrCreateClient + CallTool"| MGR
+    MGR --> CLI
+    CLI -->|"tools/list, tools/call"| EXT
+    CLI --> ORT
+    ORT --> TS
+    TS --> DB
+    OM --> DB
+    OM --> RDS
+    OM -->|"authorize / token 交换"| AS
+    GATE --> RDS
+    MGR --> DB
+```
+
+#### 数据模型与传输方式
+
+`internal/types/mcp.go` 定义的核心实体 `MCPService`：
+
+```go
+type MCPService struct {
+    ID             string             `json:"id"                     gorm:"type:varchar(36);primaryKey"`
+    TenantID       uint64             `json:"tenant_id"              gorm:"uniqueIndex:idx_tenant_name"`
+    Name           string             `json:"name"                   gorm:"type:varchar(255);not null;uniqueIndex:idx_tenant_name"`
+    Enabled        bool               `json:"enabled"                gorm:"default:true;index"`
+    TransportType  MCPTransportType   `json:"transport_type"         gorm:"type:varchar(50);not null"`
+    URL            *string            `json:"url,omitempty"          gorm:"type:varchar(512)"`
+    Headers        MCPHeaders         `json:"headers"                gorm:"type:json"`
+    AuthConfig     *MCPAuthConfig     `json:"auth_config"            gorm:"type:json"`
+    AdvancedConfig *MCPAdvancedConfig `json:"advanced_config"        gorm:"type:json"`
+    IsBuiltin      bool               `json:"is_builtin"             gorm:"default:false"`
+    // ... StdioConfig / EnvVars / 时间戳 / 软删除
+}
+```
+
+传输方式（`MCPTransportType`）：
+
+| 传输类型 | 常量值 | 状态 | 说明 |
+|---|---|---|---|
+| SSE | `sse` | ✅ 支持 | Server-Sent Events；`client.NewSSEMCPClient` / OAuth 时 `client.NewOAuthSSEClient` |
+| Streamable HTTP | `http-streamable` | ✅ 支持 | MCP Streamable HTTP；`client.NewStreamableHttpClient` / OAuth 时 `client.NewOAuthStreamableHttpClient` |
+| Stdio | `stdio` | ❌ **禁用** | 出于安全原因（命令注入风险）在 `NewMCPClient`、`MCPManager.GetOrCreateClient`、`CreateMCPService`、`UpdateMCPService` 四处统一拒绝：`"stdio transport is disabled for security reasons"` |
+
+> 注意：类型系统中仍保留 `MCPTransportStdio` 及 `StdioConfig`（`command` + `args`）字段，`mcp_tool.go` 中也有 stdio 的连接释放分支，但运行时创建 stdio 客户端的入口全部被拦截，实际可用的只有 SSE 与 Streamable HTTP。
+
+高级配置 `MCPAdvancedConfig`（默认值来自 `types.GetDefaultAdvancedConfig()`）：`timeout` 30 秒、`retry_count` 3、`retry_delay` 1 秒。`timeout` 同时作用于 HTTP client 超时和 initialize 握手超时（`manager.go` 中 initialize 超时上限 60 秒）。Agent 单次工具调用默认有 60 秒窗口；服务的 `timeout` 大于 60 秒时会相应延长该服务的 CallTool 窗口，小于 60 秒则不缩短（`internal/agent/tools/mcp_tool.go` 的 `callToolTimeout`）。
+
+#### 认证策略
+
+`MCPAuthConfig.AuthType` 定义四种策略（`internal/types/mcp.go`）：
+
+| `auth_type` | 行为（`internal/mcp/client.go` 的 `applyAuthHeaders`） |
+|---|---|
+| `""`（none） | 无认证。向后兼容：若旧数据中存在 `api_key` / `token`，仍按历史行为注入对应 header |
+| `api_key` | 注入 `<APIKeyHeader>: <APIKey>`，header 名默认 `X-API-Key`，可通过非密钥字段 `api_key_header` 定制 |
+| `bearer` | 注入 `Authorization: Bearer <Token>` |
+| `oauth` | 每用户（principal）OAuth 2.0 授权码流程，token 存于 `mcp_oauth_tokens`，详见 1.6 |
+
+策略是**互斥**的——`applyAuthHeaders` 按 `AuthType` 只注入所选策略的 header（旧实现会把 api_key 与 bearer 同时发出）。`custom_headers` 属结构性配置，始终叠加且可覆盖策略 header。
+
+**密钥加密存储**：`MCPAuthConfig` 实现了 `driver.Valuer` / `sql.Scanner`——写库时若配置了 `SYSTEM_AES_KEY`，`APIKey` 与 `Token` 会先做 AES-256-GCM 加密（带 `enc:v1:` 前缀）；读库时透明解密，解密失败（密钥丢失/轮换）时按「未配置」处理并打日志，绝不把密文当明文使用。
+
+#### 连接生命周期与 MCPManager
+
+`internal/mcp/manager.go` 的 `MCPManager` 维护 `map[cacheKey]MCPClient` 连接缓存：
+
+- **缓存键**（`cacheKey` 函数）：非 OAuth 服务按 `service.ID` 共享一条连接；OAuth 服务按 `service.ID + "\x00" + principal.StorageID()` **每个身份一条连接**，保证每个用户用自己的 token 连接。
+- **GetOrCreateClient**：先查缓存（`IsConnected()` 才复用），未命中则 `NewMCPClient` → `Connect`（使用 manager 的长生命周期 context，SSE 需要持久连接）→ `Initialize`（受 timeout 限制）→ 存入缓存。OAuth 服务从 ctx 提取 `TenantID` 与 `MCPOAuthPrincipalFromContext`（embed 场景映射到 per-visitor principal）。
+- **CloseClient(serviceID)**：断开并删除该服务的全部缓存连接——包括所有 `serviceID\x00principal` 形式的 per-principal OAuth 连接。凭据变更、服务禁用/配置变更、OAuth 授权完成/撤销后都会调用它强制下次重连。
+- **后台清理**：每 5 分钟一轮 `removeDisconnectedClients()` 移除已断开的客户端。
+- **会话失效自愈**：`client.go` 的 `checkErrorAndDisconnectIfNeeded` 识别服务器返回的 `"Invalid session ID"` / `"No active connection"`（SSE 与 Streamable HTTP 都用 `Mcp-Session-Id` 会话），主动断连使下次调用重建会话；`OnConnectionLost` 回调同理。
+
+路由注册在 `internal/router/router.go` 的 `RegisterMCPServiceRoutes`（均挂在 `/api/v1` 下）：
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | `/mcp-services` | Admin+ | 创建 MCP 服务（URL 经 SSRF 校验 `secutils.ValidateURLForSSRF`） |
+| GET | `/mcp-services` | Viewer+ | 列出当前空间的 MCP 服务（含 builtin） |
+| GET | `/mcp-services/{id}` | Viewer+ | 服务详情（经 DTO 脱敏） |
+| PUT | `/mcp-services/{id}` | Admin+ | 更新服务；主 PUT **忽略** `auth_config.api_key` / `auth_config.token`（打 deprecated 警告）与 `auth_config.client_secret`；`auth_config.client_id` 可在此设置或以空字符串清除 |
+| DELETE | `/mcp-services/{id}` | Admin+ | 删除服务（软删除，先 `CloseClient`） |
+| POST | `/mcp-services/{id}/test` | Admin+ | 连接测试：临时客户端 Connect + Initialize，并尝试读取工具与资源列表；读取失败且服务端声明支持该能力时返回失败结果，否则记录警告并按空列表继续。返回 `MCPTestResult`（含 `oauth_required` 标记） |
+| GET | `/mcp-services/{id}/tools` | Viewer+ | 拉取 MCP 服务的工具列表 |
+| GET | `/mcp-services/{id}/resources` | Viewer+ | 拉取 MCP 服务的资源列表 |
+| PUT | `/mcp-services/{id}/credentials` | Admin+ | 写入 `api_key` / `token` / `client_secret` 凭据（见下） |
+| DELETE | `/mcp-services/{id}/credentials/{field}` | Admin+ | 清除单个凭据字段（`api_key`、`token` 或 `client_secret`），幂等，成功返回 204 |
+| GET | `/mcp-services/{id}/tool-approvals` | Viewer+ | 列出该服务的工具审批策略 |
+| PUT | `/mcp-services/{id}/tool-approvals/{tool_name}` | Admin+ | 更新工具启停/审批：`{"enabled":bool,"require_approval":bool}`，至少一项 |
+| POST | `/mcp-services/{id}/oauth/authorize-url` | Viewer+ | 发起当前用户的 OAuth 授权，返回 `authorization_url` 与 `authorization_attempt` |
+| POST | `/mcp-services/{id}/oauth/assertion` | Viewer+ | 以 JWT Bearer 授权（RFC 7523）提交调用方签发的断言，为当前用户获取 token，无需浏览器；使用服务已有的 OAuth 客户端 |
+| GET | `/mcp-services/{id}/oauth/status` | Viewer+ | 查询授权状态；带 `authorization_attempt` 参数时只认可本次授权流程 |
+| DELETE | `/mcp-services/{id}/oauth/token` | Viewer+ | 撤销当前用户对该服务的 token，并回收连接 |
+| GET | `/mcp-oauth/callback` | **公开** | 授权服务器回调（单次使用的 `state` 参数即鉴权），注册在 `/mcp-services` 组之外避免与 `:id` 路由冲突 |
+| POST | `/agent/tool-approvals/{pending_id}` | Viewer+ | 审批/驳回一次待批的工具调用 `{"decision": "approve"\|"reject", "reason"?, "modified_args"?}` |
+| POST | `/agent/mcp-oauth-resolutions/{pending_id}` | Viewer+ | 会话内 OAuth 完成后恢复被暂停的 Agent（`{"service_id", "decision": "authorize"\|"cancel"}`） |
+| POST | `/agent/mcp-oauth-resolutions/{pending_id}/cancel` | Viewer+ | 主动跳过会话内 OAuth 提示 |
+
+embed 渠道另有对应的会话级路由（`/embed/sessions/{session_id}/mcp-oauth-resolutions/...`、`/embed/sessions/{session_id}/mcp-services/{id}/oauth/...`，见 `internal/handler/embed_channel.go` 与 router.go）。
+
+##### 凭据子资源（mcp_credentials.go）
+
+密钥（`api_key` / `token` / 预注册客户端的 `client_secret`）**不走主 PUT**，而是走独立的 `/credentials` 子资源，`internal/handler/mcp_credentials.go` 的注释给出了三点理由：
+
+1. 主 PUT body 从不携带密钥——在契约层面消灭「掩码值回写覆盖真实密钥」这类 bug；
+2. 保存编辑弹窗（改 timeout / enabled 等）不可能误伤已配置的凭据；
+3. 「是否已配置」的元数据随主资源返回（`MCPServiceResponse.Credentials` 的 `{"api_key": {"configured": bool}, "token": {...}}`），无需额外 GET。
+
+PUT body 中字段为指针语义：**缺省 = 保留原值**，**空字符串 = no-op**（删除请用 DELETE），非空 = 替换。凭据变更成功后 `UpdateMCPCredentials` 会 `CloseClient` 回收连接，下次调用即用新凭据。响应侧由 `internal/handler/dto/mcp.go` 的 `MCPServiceResponse` 在**编译期**保证不含任何密钥字段（`MCPAuthConfigResponse` 不包含 `APIKey` / `Token` 字段）。
+
+#### OAuth 2.0 授权全流程
+
+当 MCP server 要求 OAuth（`auth_type: "oauth"`）时，智源实现了完整的授权码流程：**RFC 9728 / RFC 8414 发现 → RFC 7591 动态客户端注册 → Authorization Code + PKCE → token 加密持久化 → 带分布式租约的自动刷新**。token 按 `(tenant_id, principal_type, principal_id, service_id)` 维度隔离——同一服务，每个用户（或 embed 访客、IM 用户等 principal，见 `internal/types/principal.go`）都持有自己的 token。
+
+##### 授权时序
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as "用户浏览器"
+    participant FE as "智源前端"
+    participant BE as "智源后端（OAuthManager）"
+    participant ST as "State 存储（Redis / 内存，TTL 10 分钟）"
+    participant AS as "OAuth 授权服务器"
+    participant DB as "PostgreSQL（mcp_oauth_clients / mcp_oauth_tokens）"
+
+    FE->>BE: "POST /mcp-services/{id}/oauth/authorize-url<br/>{redirect_uri, frontend_redirect}"
+    BE->>AS: "元数据发现（AuthServerMetadataURL 或按 RFC 9728/8414 自动发现）"
+    alt "该服务尚无已注册客户端"
+        BE->>AS: "RFC 7591 动态客户端注册"
+        AS-->>BE: "client_id（可含 client_secret）"
+        BE->>DB: "SaveClient：按（tenant, service）持久化，secret AES 加密"
+    end
+    BE->>BE: "生成 PKCE code_verifier/challenge 与随机 state"
+    BE->>ST: "Put(state)：存 code_verifier、principal、service、frontend_redirect"
+    BE-->>FE: "{authorization_url, authorization_attempt}"
+    FE->>B: "弹窗打开 authorization_url"
+    B->>AS: "用户登录并授权（携带 code_challenge）"
+    AS->>BE: "302 GET /api/v1/mcp-oauth/callback?code=...&state=..."
+    BE->>ST: "Take(state)：单次取出并删除（防重放）"
+    BE->>AS: "token 交换：code + code_verifier（PKCE 校验）"
+    AS-->>BE: "access_token / refresh_token / expires_in"
+    BE->>DB: "TokenStore.SaveToken：按（tenant, principal, service）加密持久化"
+    BE->>ST: "CompleteAttempt(state)：标记本次授权完成"
+    BE->>BE: "CloseClient(serviceID)：回收旧连接"
+    BE-->>B: "302 frontend_redirect#mcp_oauth_result=success"
+    loop "前端轮询"
+        FE->>BE: "GET /oauth/status?authorization_attempt=..."
+        BE-->>FE: "{authorized: true, state: authorized}"
+    end
+```
+
+##### Token 的加密存储（oauth_tokenstore.go + types/mcp_oauth.go）
+
+`mcp_oauth_tokens` 表模型 `MCPOAuthToken`：唯一索引 `(tenant_id, principal_type, principal_id, service_id)`；`AccessToken` / `RefreshToken` 通过 GORM 钩子 `BeforeCreate` / `BeforeSave` 做 AES-256-GCM 加密（`SYSTEM_AES_KEY`），`AfterFind` 解密，且两字段 `json:"-"` 永不出现在 API 响应中。`mcp_oauth_clients` 的 `client_secret` 同样加密。
+
+`internal/mcp/oauth_tokenstore.go` 提供两层 TokenStore：
+
+- `dbTokenStore`：实现 mcp-go 的 `transport.TokenStore`，授权/刷新成功后由 mcp-go 回调 `SaveToken` 落库（缺省 `TokenType` 补 `Bearer`，`ExpiresIn` 换算成 `ExpiresAt`）。
+- `managedTokenStore`：运行时传输实际使用的包装——**`GetToken` 抹掉 `ExpiresAt`**，让 mcp-go 永远认为 token 未过期，从而禁用依赖库自身的自动刷新；刷新决策完全收归智源的协调生命周期（否则会绕过跨实例租约，并把刷新失败折叠成笼统的 authorization-required）。
+
+##### Token 刷新与跨实例租约（oauth_lifecycle.go）
+
+每次 MCP 操作（Connect / Initialize / ListTools / CallTool / …）都经 `client.go` 的泛型包装 `oauthCall` 执行：
+
+```go
+// 操作前：ensureFresh(force=false) 预检；
+// 操作 401：强制 ensureFresh(force=true) 刷新一次并重试一次；
+// 其他错误不重试，避免网络歧义下重复触发工具副作用。
+```
+
+`oauthRuntime.ensureFresh` 的规则：
+
+- 过期预判带 **30 秒 skew**（`oauthRefreshSkew`）：`ExpiresAt` 在 30 秒内到期即视为需刷新；但**无 refresh_token 的 token 用满真实有效期**，skew 不缩短其寿命。
+- 过期且无 refresh_token → 删除 token 行并返回 `OAuthReauthorizationRequiredError`（需要用户重新授权）。
+- 需要刷新时走 `refreshWithLease`：在 `mcp_oauth_tokens` 行上以 `refresh_lease_id` / `refresh_lease_until` 两列实现**数据库级刷新租约**（默认 45 秒，随 HTTP 超时上浮），`TryAcquireTokenRefreshLease` 用条件 UPDATE 抢占；抢不到的实例每 100ms 轮询，观察到 token 材料已被并发刷新者更新且未临期即直接复用——**多实例部署下同一 refresh_token 只会被消费一次**（refresh token 轮换安全）。
+- 刷新失败分级（`permanentRefreshFailure`）：`invalid_grant` / `invalid_token` / `bad_refresh_token` / `expired_token`（或 HTTP 400）→ 永久失败，删 token 要求重新授权；`invalid_client` / `unauthorized_client`（或 HTTP 401）→ 连同 `mcp_oauth_clients` 的动态注册记录一并删除（下次授权重新注册）；其他（网络抖动等）→ `OAuthRefreshTemporaryError`，**保留 token** 作为运维性失败上抛，不弹新的授权窗。
+
+`AuthorizationStatus` 把上述状态暴露为三态：`authorized`（当前可用）/ `refreshable`（已过期但有 refresh_token）/ `reauth_required`。
+
+##### 「服务器要求 OAuth」的引导
+
+若服务**未**配置 OAuth，但目标 MCP server 在握手时返回携带 RFC 9728 protected-resource 元数据的 401，`client.go` 的 `asOAuthRequired` 会把它包装成 `OAuthRequiredError`；`TestMCPService`（`internal/application/service/mcp_service.go` 的 `mcpTestFailure`）据此在测试结果中置 `oauth_required: true`，UI 引导用户把认证方式切换为 OAuth，而不是展示一个裸 401。注意：**不带元数据的裸 401 不会误导向 OAuth**（可能只是 API key 错了）。
+
+##### 会话内 OAuth（in-conversation OAuth）
+
+Agent 对话中调用 OAuth MCP 工具、而当前用户尚未授权时，不会直接失败（`internal/agent/tools/mcp_oauth.go`）：
+
+1. `getOrCreateMCPClientWithOAuthRetry` 捕获 authorization-required 类错误（`isAuthorizationRequired`）；
+2. 通过 `approval.Gate.RequestOAuthAndWait` 向前端 EventBus 发出 `EventMCPOAuthRequired` 事件（含 `pending_id`、服务与工具名、超时秒数），**阻塞等待**；等待时长取 Agent 配置的 `mcp_auth_wait_timeout`（`internal/types/custom_agent.go`），未配置时用 Gate 默认超时；
+3. 用户在弹出的授权窗完成 1.6 的标准流程后，前端调用 `POST /agent/mcp-oauth-resolutions/{pending_id}`；handler（`mcp_oauth.go` 的 `ResolveMCPOAuth`）**先校验 `(tenant, principal, service)` 确实已持有 token** 才放行（否则 409），避免恢复后再次失败；用户也可 `cancel` 跳过；
+4. 放行后 `CloseClient` + 重连重试一次原调用；超时/取消则以拒绝决议返回。
+5. **非交互渠道**（IM 机器人等，ctx 带 `types.WithMCPOAuthNonInteractive` 标记）不会阻塞：`emitMCPOAuthRequiredNotice` 只发一条 `TimeoutSeconds: 0` 的通知事件，提示用户去 Web 控制台带外授权，Agent 跳过该工具继续。
+
+#### 工具发现与 Agent 集成（mcp_tool.go）
+
+Agent 启动时由 `internal/application/service/agent_service.go` 按 Agent 配置挑选 MCP 服务：
+
+| `mcp_selection_mode` | 行为 |
+|---|---|
+| `all`（默认） | 注册租户下所有已启用的 MCP 服务（含 builtin） |
+| `selected` | 只注册 `mcp_services` 列表指定的服务 |
+| `none` | 不注册任何 MCP 工具 |
+
+生产默认使用持久目录与按需加载。没有历史工具需要恢复时，起始只向模型提供 `discover_mcp_tools` 和已授权服务的来源摘要；取得可用的完整定义后才同时暴露对应函数与 `call_mcp_tool`。不会把所有上游 schema 一次性发送给模型。
+
+1. `PrepareMCPTools` 预读持久快照，不为预加载建立上游连接；缺少或过时目录会显示相应状态。运行期的目录补齐仍受权限与 OAuth 主体约束。
+2. 模型通过 `list_tools` / `search` 定位，再 `describe` 获取完整工具定义与 `tool_ref`。列表摘要不能直接当作调用定义。
+3. 已 describe 的工具在下一次模型请求前发布为普通函数；新 engine 可从会话历史恢复已用工具，也可经 `call_mcp_tool` 代理调用。
+4. 执行时重新检查服务、主体、工具策略与参数 schema，再进入审批/OAuth/远端调用链。目录缓存不缓存权限决策。
+
+函数名使用服务 ID 和原始工具名的稳定哈希后缀避免清洗后的碰撞；引用绑定具体 schema，定义变化后需重新读取。Schema 校验不访问外部 URL 或文件，审批修改后的参数也会校验。服务说明与工具结果按外部数据处理，不具有覆盖用户请求或扩大权限的效力。
+
+Mention 只是优先选择，不改变 Agent 的 `all / selected / none` 范围。全量函数暴露保留为兼容路径，不是生产默认。
+
+##### 工具调用失败与重试
+
+远端工具可能已经执行操作，但响应在网络中丢失，或服务端在操作完成后返回错误。此时智源会提示执行结果不确定，在同一次调用中不自动重复提交工具。请先在远端系统核实操作是否已完成，再决定是否重新调用；新调用仍按原有工具审批策略处理。
+
+客户端尚未连接，或服务端因会话失效返回 HTTP 404 时，保留最多一次重连重试；请求取消后不发起该重试。OAuth 401 的刷新和重试仍按原有授权流程处理。
+
+##### 持久目录的管理
+
+设置页先保存连接，再编辑使用说明、同步工具。已有目录可离线查看；连接或认证修改后旧快照标为 `stale`，需要刷新才能用于运行时，刷新失败不会用不完整目录覆盖上一份快照。
+
+| 内容 | 保存位置与更新 |
+| --- | --- |
+| 人工使用说明 | `mcp_services.usage_instructions`；刷新不覆盖。`description` 仅作旧版兼容 |
+| 上游说明、服务身份、完整 tools/schema | `mcp_metadata`；完整拉取成功后原子保存 |
+| 单工具启用与审批 | `mcp_tool_approvals`；独立于目录刷新 |
+| 目录隔离 | `(tenant_id, service_id, principal)`；静态认证同空间共享，OAuth 按有效授权主体隔离 |
+
+`GET /mcp-services/:id/metadata` 只读缓存，未同步时 `data:null`；`POST /mcp-services/:id/metadata/refresh` 显式连接上游同步。静态认证刷新需要 Admin 或对应管理能力，OAuth 用户可刷新自己的授权目录。
+
+运行时 `list_tools(refresh=true)` 会重新拉取上游并尝试保存当前主体快照，不只是重读数据库。刷新有超时和目录大小限制，失败保留错误状态；不能把缓存成功解释为当前上游一定可达。升级前没有完整目录的服务，需要首次同步。
+
+#### 工具人工审批（issue #1173）
+
+**审批粒度**：`(tenant_id, service_id, tool_name)` 三元组，一条 `MCPToolApproval` 记录 `enabled` 与 `require_approval`，分别决定工具是否可用和调用是否需审批。工具清单本身来自 MCP `ListTools`，该表只存覆盖项（`internal/types/mcp.go` 注释）。仓储层（`internal/application/repository/mcp_tool_approval_repository.go`）用 `ON CONFLICT (tenant_id, service_id, tool_name)` 原子 Upsert；`IsRequired` 查不到记录即视为不需要审批。
+
+**审批流程**（`internal/agent/approval/gate.go`）：
+
+```mermaid
+flowchart LR
+    A["Agent 调用 MCP 工具"] --> B{"Gate.NeedsApproval？<br/>（查 mcp_tool_approvals）"}
+    B -->|"否"| E["直接执行 CallTool"]
+    B -->|"是"| C["RequestAndWait：<br/>发 tool_approval_required 事件，阻塞"]
+    C --> D{"用户在 UI 决定"}
+    D -->|"approve（可带 modified_args）"| E2["以（可能被修改的）参数执行"]
+    D -->|"reject"| F["返回失败：拒绝原因"]
+    C -->|"超时（默认 10 分钟）"| F2["返回失败：approval timeout"]
+    C -->|"请求取消"| F3["返回失败：request canceled"]
+```
+
+#### 单工具启停
+
+在 MCP 服务的工具列表中可单独禁用某个工具，同时保留该服务的其他工具。缺省记录视为 enabled=true；禁用会影响运行时工具注册，调用时也再次检查，避免已打开会话继续调用被禁用工具。
+
+`PUT /mcp-services/:id/tool-approvals/:tool_name` 接受 enabled、require_approval 中至少一个，未传的字段保持原值。关闭人工审批不等于禁用工具
+
+#### 内置（builtin）MCP 服务
+
+`mcp_services.is_builtin` 标记（migration `migrations/versioned/000017_mcp_builtin.up.sql` 引入）表示跨空间共享的内置服务：
+
+- **可见性**：仓储层所有查询用 `tenant_id = ? OR is_builtin = true`（`internal/application/repository/mcp_service.go`），即 builtin 行对所有租户可见。
+- **不可变**：`UpdateMCPService` / `DeleteMCPService` / `UpdateMCPCredentials` / `ClearMCPCredential` 对 builtin 行一律拒绝（"builtin MCP services cannot be updated/deleted/have credentials modified"）。
+- **响应脱敏**：`dto.NewMCPServiceResponse` 对 builtin 服务额外剥离 `URL` / `Headers` / `EnvVars` / `StdioConfig` / `AuthConfig` 与 `Credentials` 元数据——这些字段可能暴露平台侧如何配置上游 provider，不能泄露给各租户。
+
+代码中没有硬编码的 builtin MCP 预置清单（`config/` 下的 `builtin_agents.yaml` / `builtin_models.yaml.example` 均与 MCP 无关）；builtin 行由平台运营方直接在数据库中置备（`is_builtin = true`），应用层只负责按上述规则展示与保护。
+
+---
+
+---

@@ -1,4 +1,4 @@
-// Package productdocs indexes the WeKnora documentation bundled with the
+// Package productdocs indexes the ZSource documentation bundled with the
 // server, so the built-in assistant can answer how the product works from
 // the docs of the running version.
 package productdocs
@@ -16,11 +16,11 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	websitedocs "github.com/Tencent/WeKnora/website-docs"
+	zsourcedocs "github.com/Tencent/WeKnora/zsource-docs"
 )
 
 // Categories are the documentation's sidebar groups, in site order. They
-// mirror the sections list in website-docs/.vitepress/config.mts.
+// mirror the section directories embedded by the zsource-docs package.
 var Categories = []Category{
 	{Dir: "01-getting-started", Label: "快速开始"},
 	{Dir: "02-architecture", Label: "架构"},
@@ -78,7 +78,7 @@ var (
 // As with Load, a non-nil library may come with an error naming the pages
 // left out.
 func Default() (*Library, error) {
-	defaultOnce.Do(func() { defaultLib, defaultErr = Load(websitedocs.Pages) })
+	defaultOnce.Do(func() { defaultLib, defaultErr = Load(zsourcedocs.Pages) })
 	return defaultLib, defaultErr
 }
 

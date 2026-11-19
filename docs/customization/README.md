@@ -61,12 +61,13 @@ docs/customization/
 | ZS-20 | 技能安装 / 沙箱内部标识去 weknora | `internal/sandbox/*`、`tenant_skill_install.go`、`tenant_skill_runtime_verify.go`、`agent/tools/*`、`docker/Dockerfile.sandbox`、`docker/scripts/*`、i18n ×2 | 中（沙箱路径与标签） | 已实施 |
 | ZS-21 | 版本信息仅系统管理员可见 | `frontend/src/config/settingsAccess.ts` | 低 | 已实施 |
 | ZS-22 | 指定空间存储配额（按空间 ID 查询 + 覆盖） | 后端 `tenant` repo/service/handler/route，前端 `SystemSettings.vue`、`api/system`、i18n | 低 | 已实施 |
+| ZS-23 | 内置助手工具改名 + 本地文档库 | `internal/agent/tools/product_docs.go`、`internal/productdocs/*`、`zsource-docs/`、提示词、前端工具映射与 i18n | 中低 | 已实施 |
 
 ## 4.1 已确认的决策（2026-11-13）
 
 | 决策点 | 结论 |
 | --- | --- |
-| 实施范围 | 全部已实施（ZS-01 ~ ZS-22） |
+| 实施范围 | 全部已实施（ZS-01 ~ ZS-23） |
 | 账号体系 | 用户名 + 密码登录；注册与成员查找用手机号（复用 `users.email` 列，零 DDL） |
 | 模型厂商 | 厂商下拉只保留「自定义 (OpenAI 兼容接口)」，其余厂商不注册 |
 | 全员可见模型 | 系统管理员创建模型时可勾选「全员可见」（`is_builtin=true`）；编辑模型不改 `managed_by` |
@@ -155,6 +156,13 @@ docs/customization/
 - `internal/handler/tenant_member.go`、`internal/handler/tenant_invitation.go`、`internal/handler/auth_register_by_invite.go`、`internal/handler/system.go`、`internal/types/organization.go`（email 字段改为 11 位手机号校验）
 - `frontend/src/i18n/locales/zh-CN.ts`、`en-US.ts`（邮箱文案改手机号）
 
+**内置助手文档（ZS-23）**
+
+- `zsource-docs/`（新）与 `zsource-docs/embed.go`：本地文档副本，编译进 app
+- `internal/productdocs/{library,markdown}.go`、`internal/agent/tools/product_docs.go`、`internal/modelcontext/tool_policy.go`
+- `config/prompt_templates/agent_system_prompt.yaml`、`config/builtin_agents.yaml`
+- 前端工具映射：`types/tool-results.ts`、`utils/catalogToolDisplay.ts`、`utils/agent-tool-icons.ts`、`views/chat/components/{ToolResultRenderer,AgentStreamDisplay}.vue`
+
 **空间配额（ZS-22）**
 
 - `internal/application/repository/tenant.go`、`internal/types/interfaces/tenant.go`、`internal/application/service/tenant.go`（单空间 `storage_quota` 读写）
@@ -228,6 +236,7 @@ go build ./...
 - [ ] 浏览器控制台无新增报错，前端 network 无 4xx/5xx 激增
 - [ ] 设置 → 模型管理：无「查看内置模型管理指南」、无「模型目录」入口；添加模型时厂商下拉只有「自定义 (OpenAI 兼容接口)」，模型名称为纯文本输入且无提示字
 - [ ] 设置 → 系统管理 → 系统全局 →「空间」tab：可按空间 ID 查询并修改单个空间配额（GB/MB，最小 1）
+- [ ] 新建智源助手对话：默认问题不再触发 weknora 文档；工具调用显示「搜索产品文档 / 阅读产品文档」
 - [ ] 设置 → 系统管理：无「模型目录」菜单
 - [ ] 设置 → 平台 → 版本信息：非系统管理员不可见（导航项隐藏、深链显示无权限）
 - [ ] `docker images` / `docker ps` 中的本产品镜像与容器均为 `jsnx/zsource-*` / `ZSource-*`

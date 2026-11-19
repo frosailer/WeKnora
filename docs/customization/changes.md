@@ -16,7 +16,7 @@
 | 2026-11-16 | ZS-20 | 技能安装与沙箱内部标识去 WeKnora：提示词、目录、快照、标签、进程名统一 zsource。 |
 | 2026-11-16 | ZS-21 | 设置 → 平台 → 版本信息改为仅系统管理员可见。 |
 | 2026-11-19 | ZS-22 | 系统全局新增「指定空间配额」：按空间 ID 查询并覆盖 storage_quota。 |
-
+| 2026-11-19 | ZS-23 | 内置助手工具改名 zsource；文档库改由本地 `zsource-docs/` 编译进 app。 |
 ---
 
 ## ZS-01 品牌名称替换（UI 文案）
@@ -659,3 +659,33 @@
 - Go 单测未同步：`TenantService` 接口新增方法后，测试里的 stub 未实现，`go test` 会编译失败；按约定不维护。
 
 **风险**：低（新增接口与一个页面区块，不改既有配额校验逻辑）。
+
+---
+
+## ZS-23 内置助手：工具改名 + 自建文档库
+
+**目标**：内置「智源助手」不再暴露 `weknora` 工具名与官方文档；文档改由本地目录编译进 app，内容后续自行维护。
+
+**改动位置**
+
+| 分组 | 文件 | 改法 |
+| --- | --- | --- |
+| 工具标识 | `internal/agent/tools/product_docs.go` | 工具 ID `search_weknora_docs` → `search_zsource_docs`、`read_weknora_doc` → `read_zsource_doc`；常量/类型/构造器改名（`ToolSearchZSourceDocs` 等）；描述文案 "WeKnora documentation" → "ZSource documentation"；错误提示里的工具名同步 |
+| 注册与策略 | `internal/application/service/agent_service.go:634-635`、`agent_collaboration_inherited.go:193`、`internal/modelcontext/tool_policy.go:166-167` | 注册调用、并发白名单、工具策略 key 同步 |
+| 提示词 | `config/prompt_templates/agent_system_prompt.yaml:201` | 提示词里的两个工具名同步（不同步会导致模型调用不存在的工具） |
+| 内置智能体注释 | `config/builtin_agents.yaml:307-308` | 注释里的工具名同步 |
+| 文档库 | **新增 `zsource-docs/`** | 复制 `website-docs/` 中被打包的 75 篇 md（7 个分类目录），页面路径与分类不变，品牌改写见 ZS-24；`zsource-docs/embed.go` 用 `//go:embed` 暴露 `Pages` |
+| 文档加载 | `internal/productdocs/library.go` | import 从 `website-docs` 换成 `zsource-docs`；`Default()` 改 `Load(zsourcedocs.Pages)`；分类注释同步 |
+| 文档链接 | `internal/productdocs/markdown.go:13` | `PublicBaseURL` 改为 `https://zsource.jsnx.net/docs/`（占位，暂无站点） |
+| 前端 | `types/tool-results.ts`、`utils/catalogToolDisplay.ts`、`utils/agent-tool-icons.ts`、`views/chat/components/ToolResultRenderer.vue`、`views/chat/components/AgentStreamDisplay.vue` | 工具名判断/映射同步 |
+| 文案 | `i18n/locales/zh-CN.ts` | 修掉被替换脚本改坏的键名 `search智源Docs` / `read智源Doc` → `searchZSourceDocs` / `readZSourceDoc`（en-US 原本已是正确键名） |
+
+**行为与影响**
+
+- 助手调用文档时显示「搜索产品文档 / 阅读产品文档」，不再出现 `search_weknora_docs`。
+- 文档内容改为本地副本：上游更新 `website-docs` 不再影响运行时回答；本地改 `zsource-docs/*.md` 后需**重编 app**（`//go:embed` 编译期打包，不能挂载替换）。
+- `website-docs/` 目录保留（上游 VitePress 站点与嵌入包仍在），但 app 不再 import 它，二进制里不再包含该副本。
+- Go 单测（`product_docs_test.go`、`productdocs_test.go`）仍引用旧工具名与 `websitedocs.Pages`，`go test` 会编译失败；按约定不维护。
+
+**风险**：中低（工具名、提示词、前端映射三处必须一致；文档为同构副本，分类与页面路径不变）。
+

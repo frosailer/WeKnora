@@ -3,8 +3,8 @@ import type { ComposerTranslation } from 'vue-i18n'
 export type CatalogDisplayType =
   | 'find_operations'
   | 'run_operation'
-  | 'search_weknora_docs'
-  | 'read_weknora_doc'
+  | 'search_zsource_docs'
+  | 'read_zsource_doc'
 
 const PAYLOAD_KEYS = [
   'operations', 'unavailable',
@@ -115,7 +115,7 @@ function numberOrNull(value: unknown): number | null {
 
 export function getCatalogToolDisplayType(toolName?: string): CatalogDisplayType | undefined {
   if (toolName === 'find_operations' || toolName === 'run_operation' ||
-    toolName === 'search_weknora_docs' || toolName === 'read_weknora_doc') {
+    toolName === 'search_zsource_docs' || toolName === 'read_zsource_doc') {
     return toolName
   }
   return undefined
@@ -300,12 +300,12 @@ export function getCatalogToolTitle(t: ComposerTranslation, event: ToolEventLike
     const base = t('agentStream.tools.runOperation')
     const operation = stringField(args, 'operation') || stringField(data, 'operation')
     title = operation ? `${base}：${getOperationLabel(t, operation)}` : base
-  } else if (type === 'search_weknora_docs') {
-    const base = t('agentStream.tools.searchWeKnoraDocs')
+  } else if (type === 'search_zsource_docs') {
+    const base = t('agentStream.tools.searchZSourceDocs')
     const detail = stringField(args, 'query') || stringField(args, 'category')
     title = detail ? `${base}：「${detail}」` : base
   } else {
-    const base = t('agentStream.tools.readWeKnoraDoc')
+    const base = t('agentStream.tools.readZSourceDoc')
     const detail = stringField(data, 'section') || stringField(data, 'title') || stringField(args, 'path')
     title = detail ? `${base}：「${detail}」` : base
   }
