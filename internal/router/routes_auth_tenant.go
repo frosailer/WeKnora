@@ -376,6 +376,15 @@ func RegisterSystemAdminRoutes(
 			apiKeyPlatform(types.APIKeyCapabilitySystemTenantsManage),
 			handler.ApplyDefaultStorageQuotaToAllTenants)
 
+		// Per-workspace quota override. Same capability as the bulk apply
+		// above; the group-level SystemAdmin() guard is inherited.
+		g.apiKeyRoute(adminRoutes, http.MethodGet, "/tenants/:id/storage-quota",
+			apiKeyPlatform(types.APIKeyCapabilitySystemTenantsRead, types.APIKeyCapabilitySystemTenantsManage),
+			handler.GetTenantStorageQuota)
+		g.apiKeyRoute(adminRoutes, http.MethodPut, "/tenants/:id/storage-quota",
+			apiKeyPlatform(types.APIKeyCapabilitySystemTenantsManage),
+			handler.SetTenantStorageQuota)
+
 		// Platform-wide audit feed (tenant_id=0 rows). Covers
 		// system.setting_changed / system.admin_promoted /
 		// system.admin_revoked etc. — events written by the routes

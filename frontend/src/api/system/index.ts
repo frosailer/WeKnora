@@ -545,6 +545,40 @@ export async function applyDefaultStorageQuotaToAllTenants(): Promise<ApplyDefau
   return response as unknown as ApplyDefaultStorageQuotaResult
 }
 
+export interface TenantStorageQuotaInfo {
+  tenant_id: number
+  name: string
+  quota_bytes: number
+  storage_used: number
+}
+
+/** Read one workspace's quota + usage (SystemAdmin only). 404 → workspace missing. */
+export async function getTenantStorageQuota(tenantId: number): Promise<TenantStorageQuotaInfo> {
+  const response = await get(`/api/v1/system/admin/tenants/${tenantId}/storage-quota`)
+  return response as unknown as TenantStorageQuotaInfo
+}
+
+export interface SetTenantStorageQuotaResult {
+  tenant_id: number
+  quota_bytes: number
+  quota_gb: number
+}
+
+/**
+ * Overwrite a single workspace's storage quota (SystemAdmin only).
+ * `quotaBytes` must be > 0 — 0 would mean "unlimited" to the backend
+ * upload guard, so the UI converts GB/MB and enforces a 1-unit minimum.
+ */
+export async function setTenantStorageQuota(
+  tenantId: number,
+  quotaBytes: number,
+): Promise<SetTenantStorageQuotaResult> {
+  const response = await put(`/api/v1/system/admin/tenants/${tenantId}/storage-quota`, {
+    quota_bytes: quotaBytes,
+  })
+  return response as unknown as SetTenantStorageQuotaResult
+}
+
 // ---- Platform Audit Log (system-scope) ----
 
 // We reuse the AuditLog / ListAuditLogParams types from the tenant

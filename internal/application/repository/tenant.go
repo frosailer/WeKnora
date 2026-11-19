@@ -200,3 +200,20 @@ func (r *tenantRepository) BulkSetStorageQuota(ctx context.Context, quotaBytes i
 	}
 	return res.RowsAffected, nil
 }
+
+// SetStorageQuota writes quotaBytes to a single tenant row. Only the
+// storage_quota column is touched, so a concurrent profile/config edit
+// cannot be overwritten by a quota change.
+func (r *tenantRepository) SetStorageQuota(ctx context.Context, tenantID uint64, quotaBytes int64) error {
+	res := r.db.WithContext(ctx).
+		Model(&types.Tenant{}).
+		Where("id = ?", tenantID).
+		Update("storage_quota", quotaBytes)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrTenantNotFound
+	}
+	return nil
+}

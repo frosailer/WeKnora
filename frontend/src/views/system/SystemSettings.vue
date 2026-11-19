@@ -231,6 +231,51 @@
               </div>
             </div>
           </div>
+
+          <!--
+            指定空间配额：默认配额只决定「之后新建的空间」与批量套用，
+            这里补一个针对单个空间的口子（SystemAdmin 本页已隔离）。
+            先按 ID 查询确认空间名与当前用量，再允许保存，避免填错 ID。
+          -->
+          <div v-if="activeSettingsSection === 'tenant'" class="setting-row quota-override">
+            <div class="setting-info">
+              <div class="setting-label">
+                <span>{{ t('system.globalSettings.tenantQuota.title') }}</span>
+              </div>
+              <p class="desc">{{ t('system.globalSettings.tenantQuota.description') }}</p>
+              <p v-if="quotaTenant" class="setting-meta">
+                {{ quotaTenant.name }}
+                · {{ t('system.globalSettings.tenantQuota.used') }} {{ formatUsedBytes(quotaTenant.storage_used) }}
+                · {{ t('system.globalSettings.tenantQuota.current') }} {{ formatQuotaBytes(quotaTenant.storage_quota) }}
+              </p>
+              <p v-if="quotaLookupError" class="desc quota-override__error">{{ quotaLookupError }}</p>
+              <p v-else-if="quotaTenant" class="desc">{{ t('system.globalSettings.tenantQuota.usedExceedsHint') }}</p>
+            </div>
+
+            <div class="setting-control">
+              <div class="setting-control-row">
+                <t-input-number v-model="quotaTenantId" :min="1" :step="1" theme="normal"
+                  :placeholder="t('system.globalSettings.tenantQuota.tenantIdPlaceholder')"
+                  class="setting-input" />
+                <t-button variant="outline" :loading="quotaLookupLoading" @click="lookupQuotaTenant">
+                  {{ t('system.globalSettings.tenantQuota.lookup') }}
+                </t-button>
+              </div>
+              <div v-if="quotaTenant" class="setting-control-row">
+                <t-input-number v-model="quotaValue" :min="1" :step="1" theme="normal"
+                  class="quota-override__value" />
+                <t-select v-model="quotaUnit" :options="QUOTA_UNIT_OPTIONS" class="quota-override__unit" />
+                <t-popconfirm :content="quotaConfirmBody" theme="warning"
+                  :confirm-btn="t('system.globalSettings.confirm.confirmBtn')"
+                  :cancel-btn="t('system.globalSettings.confirm.cancelBtn')" placement="left"
+                  @confirm="saveQuota">
+                  <t-button theme="primary" :loading="quotaSaving">
+                    {{ t('system.globalSettings.tenantQuota.save') }}
+                  </t-button>
+                </t-popconfirm>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
       <div class="sr-only" role="status" aria-live="polite">{{ saveAnnouncement }}</div>
@@ -248,6 +293,8 @@ import {
   updateSystemSetting,
   resetSystemSetting,
   applyDefaultStorageQuotaToAllTenants,
+  setTenantStorageQuota,
+  getTenantStorageQuota,
   type SystemSettingItem,
 } from '@/api/system'
 import UserManagement from './UserManagement.vue'
@@ -829,6 +876,107 @@ async function refreshSandboxDockerCapability(key: string) {
   await deploymentCapabilities.ensureLoaded(true)
 }
 
+// ---- 指定空间配额 ----
+// 仅 SystemAdmin 可见（整页已由路由守卫隔离）。先按 ID 查询再允许保存，
+// 避免手滑把别的空间配额改掉。
+const QUOTA_UNIT_OPTIONS = [
+  { label: 'GB', value: 'GB' },
+  { label: 'MB', value: 'MB' },
+]
+
+const quotaTenantId = ref<number>()
+const quotaTenant = ref<{ id: number; name: string; storage_quota: number; storage_used: number } | null>(null)
+const quotaLookupLoading = ref(false)
+const quotaLookupError = ref('')
+const quotaValue = ref(10)
+const quotaUnit = ref<'GB' | 'MB'>('GB')
+const quotaSaving = ref(false)
+
+/**
+ * 已用空间：与「空间信息 → 已使用存储」保持一致的展示
+ * （自动选单位、保留 2 位小数；0 显示 0 B），避免出现 4.598084 MB 这种长小数。
+ */
+function formatUsedBytes(bytes?: number): string {
+  const value = Math.max(0, Math.round(Number(bytes || 0)))
+  if (value === 0) return '0 B'
+  const k = 1024
+  const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
+  const i = Math.min(sizes.length - 1, Math.floor(Math.log(value) / Math.log(k)))
+  return `${parseFloat((value / k ** i).toFixed(2))} ${sizes[i]}`
+}
+
+/** 配额：<=0 在后端语义里是「不限」，只在配额位显示。 */
+function formatQuotaBytes(bytes?: number): string {
+  const value = Number(bytes || 0)
+  if (value <= 0) return t('system.globalSettings.tenantQuota.unlimited')
+  const { value: amount, unit } = formatStorageQuota(value)
+  return `${amount} ${unit}`
+}
+
+const quotaConfirmBody = computed(() => {
+  const tenant = quotaTenant.value
+  if (!tenant) return ''
+  const { value: amount, unit } = formatStorageQuota(quotaToBytes())
+  return t('system.globalSettings.tenantQuota.confirmBody', {
+    name: tenant.name,
+    from: formatQuotaBytes(tenant.storage_quota),
+    to: `${amount} ${unit}`,
+  })
+})
+
+function quotaToBytes(): number {
+  const amount = Math.max(1, Math.floor(Number(quotaValue.value) || 0))
+  return quotaUnit.value === 'GB' ? amount * 1024 ** 3 : amount * 1024 ** 2
+}
+
+async function lookupQuotaTenant() {
+  quotaLookupError.value = ''
+  quotaTenant.value = null
+  const id = Math.floor(Number(quotaTenantId.value) || 0)
+  if (id <= 0) return
+
+  quotaLookupLoading.value = true
+  try {
+    // 专用读接口只在 /system/admin 下，避免依赖跨空间访问开关。
+    const info = await getTenantStorageQuota(id)
+    quotaTenant.value = {
+      id: info.tenant_id,
+      name: info.name,
+      storage_quota: info.quota_bytes,
+      storage_used: info.storage_used,
+    }
+    const current = formatStorageQuota(info.quota_bytes || 0)
+    quotaValue.value = current.value
+    quotaUnit.value = current.unit === 'MB' ? 'MB' : 'GB'
+  } catch (err: any) {
+    quotaLookupError.value = err?.message || t('system.globalSettings.tenantQuota.notFound')
+  } finally {
+    quotaLookupLoading.value = false
+  }
+}
+
+async function saveQuota() {
+  const tenant = quotaTenant.value
+  if (!tenant || quotaSaving.value) return
+
+  const bytes = quotaToBytes()
+  quotaSaving.value = true
+  try {
+    await setTenantStorageQuota(tenant.id, bytes)
+    tenant.storage_quota = bytes
+    const { value: amount, unit } = formatStorageQuota(bytes)
+    MessagePlugin.success(
+      t('system.globalSettings.tenantQuota.saveSuccess', { name: tenant.name, to: `${amount} ${unit}` }),
+    )
+  } catch (err: any) {
+    const msg = err?.message || t('system.globalSettings.tenantQuota.saveFailed')
+    saveAnnouncement.value = msg
+    MessagePlugin.error(msg)
+  } finally {
+    quotaSaving.value = false
+  }
+}
+
 function bulkActionConfirmBody(): string {
   return t('system.globalSettings.bulkApply.confirmBody', resolveStorageQuota(settings.value))
 }
@@ -1141,6 +1289,19 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 0;
+}
+
+/* 指定空间配额（复用设置行的左右布局，右侧放查询/保存控件） */
+.quota-override__value {
+  width: 120px;
+}
+
+.quota-override__unit {
+  width: 84px;
+}
+
+.quota-override__error {
+  color: var(--td-error-color);
 }
 
 .setting-row {

@@ -15,6 +15,7 @@
 | 2026-11-16 | ZS-19 | 镜像/容器改名 `jsnx/zsource-*`；沙箱默认镜像与前端默认后端同步。 |
 | 2026-11-16 | ZS-20 | 技能安装与沙箱内部标识去 WeKnora：提示词、目录、快照、标签、进程名统一 zsource。 |
 | 2026-11-16 | ZS-21 | 设置 → 平台 → 版本信息改为仅系统管理员可见。 |
+| 2026-11-19 | ZS-22 | 系统全局新增「指定空间配额」：按空间 ID 查询并覆盖 storage_quota。 |
 
 ---
 
@@ -55,6 +56,8 @@
 - `Settings.vue` 的 `weknoraCloud` 导航项没有硬编码「智源云」，改为引用既有键 `settings.weknoraCloud.title`（语言文件替换后自动变成「智源云 / ZSource Cloud」）；该项本身的隐藏属于 ZS-06，本轮不做。
 - `chunkingSamples.ts` 只改示例正文中的品牌名，`git clone https://github.com/Tencent/WeKnora` 与 docker 镜像名保持原样。
 - 校验：`node --experimental-strip-types` 解析两个语言文件通过（各 89 个顶层键）；`WeKnora` 可见残留 0 处，唯一保留的是 `X-WeKnora-Signature`（协议头示例）。
+- 补齐遗漏：存储引擎「添加存储引擎」的路径前缀输入框 placeholder `weknora/` → `zsource/`（只是占位提示，`path_prefix` 实际默认值仍为空字符串）。
+- 后端对象存储默认前缀同步：`internal/container/container.go` 里 `S3_PATH_PREFIX` / `OBS_PATH_PREFIX` / `OSS_PATH_PREFIX` 未配置时的 fallback 由 `weknora/` 改为 `zsource/`（`.env` 中显式配置的值优先级不变）。
 
 ---
 
@@ -308,6 +311,7 @@
 - `menu.vue` 侧栏工具箱预览删除浏览器图标与状态点，`browserStackStatus` / `useBrowserConnectionStore` / 相关 watch 一并删除。
 - 全仓已无 `'browserconnection'` 的运行时引用（仅剩测试文件）。
 - 补齐遗漏：`Input-field.vue` 工具栏里的「本机浏览器」按钮（`browser-source-btn` + tooltip「在工具箱中连接 BrowserSkill…」）删除，连带 `browserSourceUnavailableHint`、`toggleBrowserSource`、`BrowserIcon` import 与 `.browser-source-btn` / `.browser-source-tooltip` 样式。
+- 补齐遗漏：空间默认配置页（`DefaultSettings.vue`）的「网络搜索」分组隐藏——`webSearchSupported` 恒为 `false`，模板与加载逻辑保留，便于上游合并。
 
 ---
 
@@ -624,3 +628,34 @@
 - 后端 `/system/info` 接口权限未调整（仍按登录态返回），本次只做前端可见性。
 
 **风险**：低（纯前端导航与访问控制）。
+
+---
+
+## ZS-22 指定空间存储配额
+
+**目标**：系统管理 → 系统全局 →「空间」tab 里增加单空间配额覆盖，解决「只能改默认值 / 批量套用，无法给某个空间单独扩容」。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `internal/application/repository/tenant.go` | 新增 `SetStorageQuota(ctx, tenantID, quotaBytes)`：只 `UPDATE storage_quota` 一列，0 行时返回 `ErrTenantNotFound` |
+| `internal/types/interfaces/tenant.go` | `TenantService.SetTenantStorageQuota` + `TenantRepository.SetStorageQuota` |
+| `internal/application/service/tenant.go` | `SetTenantStorageQuota`：拒绝 `quotaBytes<=0`、先查空间存在再写 |
+| `internal/handler/system.go` | `GET /system/admin/tenants/:id/storage-quota`（查名称/已用/当前配额）与 `PUT .../storage-quota`（`{quota_bytes}`，`gt=0`），写审计 `system.setting_changed` / `tenant_storage_quota` |
+| `internal/router/routes_auth_tenant.go` | `adminRoutes`（组级 `SystemAdmin()`）下注册 GET/PUT 两条路由；API key 需 `system_tenants_read` / `system_tenants_manage` |
+| `frontend/src/api/system/index.ts` | `getTenantStorageQuota` / `setTenantStorageQuota` |
+| `frontend/src/views/system/SystemSettings.vue` | 「空间」tab 的最后一行（紧接「邀请已注册用户时自动加入」）新增「为指定空间调整配额」：左侧说明 + 查询后的空间名/已用/当前配额，右侧控件为「空间 ID + 查询」「数值 + GB/MB + 保存」，复用现有 `.setting-row` 左右布局 |
+| `frontend/src/i18n/locales/zh-CN.ts`、`en-US.ts` | `system.globalSettings.tenantQuota.*`（仅中英） |
+
+**行为与限制**
+
+- 配额不接受 0：后端 `gt=0`，前端最小 1；后端语义里 `<=0` 表示「不限」，避免误操作把空间变成无限。
+- 展示区分两种字节：**已用** 用 `formatUsedBytes`，与「空间信息 → 已使用存储」同款格式化（自动单位 + 2 位小数，0 → `0 B`）；**配额** 用 `formatQuotaBytes`（0 → 「不限」）。早期版本两者共用导致新空间显示「已用 不限」，后来又因直接按 MB 换算出现长小数。
+- 允许把配额降到已用以下：不删除已有数据，只阻止后续上传（页面有提示）。
+- 读接口放在 `/system/admin` 下，不依赖跨空间访问开关（`EnableCrossTenantAccess` + `CanAccessAllTenants`），只要 SystemAdmin 即可。
+- 审计记录 `target_type=tenant_storage_quota`、`target_id=<空间ID>`，`tenant_id=0`（平台级）。
+- 未调整「默认配额只影响新建空间」的语义；「应用到所有空间」按钮仍会覆盖单空间设置（文案已提示）。
+- Go 单测未同步：`TenantService` 接口新增方法后，测试里的 stub 未实现，`go test` 会编译失败；按约定不维护。
+
+**风险**：低（新增接口与一个页面区块，不改既有配额校验逻辑）。

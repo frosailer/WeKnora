@@ -37,6 +37,9 @@ type TenantService interface {
 	// forbids storage_quota edits for Owners). quotaBytes must be > 0;
 	// callers are responsible for resolving GB→bytes.
 	BulkSetStorageQuota(ctx context.Context, quotaBytes int64) (int64, error)
+	// SetTenantStorageQuota overwrites one tenant's storage_quota.
+	// quotaBytes must be > 0 (0 means "unlimited" to the upload guard).
+	SetTenantStorageQuota(ctx context.Context, tenantID uint64, quotaBytes int64) error
 	// SearchTenants searches tenants with pagination and filters
 	SearchTenants(ctx context.Context, keyword string, tenantID uint64, page, pageSize int) ([]*types.Tenant, int64, error)
 	// GetTenantByIDForUser gets a tenant by ID with permission check
@@ -69,6 +72,8 @@ type TenantRepository interface {
 	AdjustStorageUsed(ctx context.Context, tenantID uint64, delta int64) error
 	// BulkSetStorageQuota — see TenantService.BulkSetStorageQuota.
 	BulkSetStorageQuota(ctx context.Context, quotaBytes int64) (int64, error)
+	// SetStorageQuota — see TenantService.SetTenantStorageQuota.
+	SetStorageQuota(ctx context.Context, tenantID uint64, quotaBytes int64) error
 }
 
 type TenantAPIKeyCreateRequest struct {

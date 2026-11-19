@@ -4601,6 +4601,21 @@ export default {
         success: '已将 {count} 个空间的存储配额更新为 {value} {unit}',
         failed: '应用到所有空间失败'
       },
+      tenantQuota: {
+        title: '为指定空间调整配额',
+        description: '输入空间 ID 后查询，再填写新配额并保存（最小 1，保存后立即对该空间后续上传生效）。',
+        tenantIdPlaceholder: '空间 ID',
+        lookup: '查询',
+        notFound: '空间不存在',
+        used: '已用',
+        current: '当前配额',
+        unlimited: '不限',
+        save: '保存配额',
+        confirmBody: '将空间「{name}」的配额从 {from} 调整为 {to}，是否继续？',
+        saveSuccess: '空间「{name}」的配额已更新为 {to}',
+        saveFailed: '保存配额失败',
+        usedExceedsHint: '已用空间超过新配额时不会删除已有数据，仅阻止后续上传。'
+      },
       userList: {
         title: '平台用户列表',
         rowLabel: '用户管理',

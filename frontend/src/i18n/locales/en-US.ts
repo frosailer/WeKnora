@@ -5398,6 +5398,21 @@ export default {
         success: 'Updated storage quota for {count} workspaces to {value} {unit}',
         failed: 'Failed to apply to all workspaces'
       },
+      tenantQuota: {
+        title: 'Adjust a workspace quota',
+        description: 'Enter a workspace ID, look it up, then set the new quota (minimum 1; applies to its next uploads).',
+        tenantIdPlaceholder: 'Workspace ID',
+        lookup: 'Look up',
+        notFound: 'Workspace not found',
+        used: 'Used',
+        current: 'Current quota',
+        unlimited: 'Unlimited',
+        save: 'Save quota',
+        confirmBody: 'Change the quota of "{name}" from {from} to {to}?',
+        saveSuccess: 'Quota of "{name}" updated to {to}',
+        saveFailed: 'Failed to save quota',
+        usedExceedsHint: 'Lowering the quota below current usage keeps existing files; only new uploads are blocked.'
+      },
       audit: {
         tabLabel: 'Audit log',
         description: 'Platform-level events: system setting changes, system admin grants/revocations, bulk quota syncs. Newest first.',

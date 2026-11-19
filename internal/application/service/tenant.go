@@ -293,6 +293,30 @@ func (s *tenantService) BulkSetStorageQuota(ctx context.Context, quotaBytes int6
 	return affected, nil
 }
 
+// SetTenantStorageQuota overwrites a single tenant's storage quota.
+// quotaBytes <= 0 is rejected: the upload guard treats <=0 as "unlimited",
+// which is never what an operator entering a numeric quota intends.
+func (s *tenantService) SetTenantStorageQuota(ctx context.Context, tenantID uint64, quotaBytes int64) error {
+	if tenantID == 0 {
+		return errors.New("tenant id is required")
+	}
+	if quotaBytes <= 0 {
+		return errors.New("quota must be positive")
+	}
+	if _, err := s.repo.GetTenantByID(ctx, tenantID); err != nil {
+		return err
+	}
+	if err := s.repo.SetStorageQuota(ctx, tenantID, quotaBytes); err != nil {
+		logger.ErrorWithFields(ctx, err, map[string]interface{}{
+			"tenant_id":   tenantID,
+			"quota_bytes": quotaBytes,
+		})
+		return err
+	}
+	logger.Infof(ctx, "Set storage_quota=%d on tenant %d", quotaBytes, tenantID)
+	return nil
+}
+
 // SearchTenants searches tenants with pagination and filters
 func (s *tenantService) SearchTenants(ctx context.Context, keyword string, tenantID uint64, page, pageSize int) ([]*types.Tenant, int64, error) {
 	tenants, total, err := s.repo.SearchTenants(ctx, keyword, tenantID, page, pageSize)

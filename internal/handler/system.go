@@ -2512,6 +2512,122 @@ func (h *SystemHandler) ApplyDefaultStorageQuotaToAllTenants(c *gin.Context) {
 	})
 }
 
+// GetTenantStorageQuota godoc
+// @Summary      Read one workspace's storage quota and usage
+// @Description  SystemAdmin only. Backs the per-workspace quota editor so an
+// @Description  operator can confirm the workspace name and current usage
+// @Description  before overwriting the quota by ID.
+// @Tags         System Admin
+// @Produce      json
+// @Param        id  path  int  true  "Workspace (tenant) ID"
+// @Success      200 {object} map[string]interface{} " {tenant_id, name, quota_bytes, storage_used}"
+// @Failure      400 {object} errors.AppError "Invalid id"
+// @Failure      404 {object} errors.AppError "Workspace not found"
+// @Security     Bearer
+// @Router       /system/admin/tenants/{id}/storage-quota [get]
+func (h *SystemHandler) GetTenantStorageQuota(c *gin.Context) {
+	ctx := logger.CloneContext(c.Request.Context())
+
+	tenantID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || tenantID == 0 {
+		c.Error(apperrors.NewBadRequestError("invalid workspace id"))
+		return
+	}
+
+	tenant, err := h.tenantSvc.GetTenantByID(ctx, tenantID)
+	if err != nil {
+		if errors.Is(err, repository.ErrTenantNotFound) {
+			c.Error(apperrors.NewNotFoundError("workspace not found"))
+			return
+		}
+		logger.Errorf(ctx, "GetTenantStorageQuota failed: %v", err)
+		c.Error(apperrors.NewInternalServerError("Failed to load workspace"))
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"tenant_id":    tenant.ID,
+		"name":         tenant.Name,
+		"quota_bytes":  tenant.StorageQuota,
+		"storage_used": tenant.StorageUsed,
+	})
+}
+
+// SetTenantStorageQuotaRequest is the body of PUT /system/admin/tenants/:id/storage-quota.
+// quota_bytes must be positive: the upload guard treats <= 0 as "unlimited",
+// so the API never accepts it (the UI additionally enforces a 1 GB minimum).
+type SetTenantStorageQuotaRequest struct {
+	QuotaBytes int64 `json:"quota_bytes" binding:"required,gt=0"`
+}
+
+// SetTenantStorageQuota godoc
+// @Summary      Overwrite one workspace's storage quota
+// @Description  SystemAdmin only. Writes quota_bytes to the workspace's
+// @Description  storage_quota column (the same value the upload guard reads).
+// @Description  Lowering the quota below what is already stored is allowed:
+// @Description  existing files are kept and only further uploads are refused.
+// @Tags         System Admin
+// @Accept       json
+// @Produce      json
+// @Param        id   path  int                           true  "Workspace (tenant) ID"
+// @Param        body body  SetTenantStorageQuotaRequest  true  "{quota_bytes}"
+// @Success      200  {object} map[string]interface{} " {tenant_id, quota_bytes, quota_gb}"
+// @Failure      400  {object} errors.AppError         "Invalid id or quota"
+// @Failure      404  {object} errors.AppError         "Workspace not found"
+// @Security     Bearer
+// @Router       /system/admin/tenants/{id}/storage-quota [put]
+func (h *SystemHandler) SetTenantStorageQuota(c *gin.Context) {
+	ctx := logger.CloneContext(c.Request.Context())
+
+	tenantID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || tenantID == 0 {
+		c.Error(apperrors.NewBadRequestError("invalid workspace id"))
+		return
+	}
+
+	var req SetTenantStorageQuotaRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(apperrors.NewBadRequestError("quota_bytes must be a positive integer"))
+		return
+	}
+
+	if err := h.tenantSvc.SetTenantStorageQuota(ctx, tenantID, req.QuotaBytes); err != nil {
+		if errors.Is(err, repository.ErrTenantNotFound) {
+			c.Error(apperrors.NewNotFoundError("workspace not found"))
+			return
+		}
+		logger.Errorf(ctx, "SetTenantStorageQuota failed: %v", err)
+		c.Error(apperrors.NewInternalServerError("Failed to update storage quota"))
+		return
+	}
+
+	gb := float64(req.QuotaBytes) / float64(1024*1024*1024)
+	if h.auditSvc != nil {
+		actorID, _ := types.UserIDFromContext(ctx)
+		details, _ := json.Marshal(map[string]any{
+			"tenant_id":   tenantID,
+			"quota_bytes": req.QuotaBytes,
+			"quota_gb":    gb,
+		})
+		_ = h.auditSvc.Log(ctx, &types.AuditLog{
+			TenantID:    0,
+			ActorUserID: actorID,
+			ActorRole:   systemAuditActorRole(ctx),
+			Action:      types.AuditActionSystemSettingChanged,
+			TargetType:  "tenant_storage_quota",
+			TargetID:    strconv.FormatUint(tenantID, 10),
+			Outcome:     types.AuditOutcomeSuccess,
+			Details:     types.JSON(details),
+		})
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"tenant_id":   tenantID,
+		"quota_bytes": req.QuotaBytes,
+		"quota_gb":    gb,
+	})
+}
+
 // ResetSystemSetting godoc
 // @Summary      Reset a system setting to ENV / built-in default
 // @Description  Removes the DB override for :key so the 3-tier resolver

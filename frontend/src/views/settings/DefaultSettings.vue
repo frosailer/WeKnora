@@ -207,7 +207,8 @@ const onModelChange = async (field: ModelField, id: string) => {
   }
 }
 
-const webSearchSupported = computed(() => deploymentCapabilities.isSupported('settings.websearch'))
+// 本部署不提供网络搜索：该分组整体隐藏（保留原有模板与逻辑，便于上游合并）。
+const webSearchSupported = computed(() => false)
 const webSearchProviders = computed(() => chatResources.webSearchProviders)
 const webSearchLoading = ref(false)
 
