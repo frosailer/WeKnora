@@ -307,6 +307,13 @@ func parseRegistryURL(u *url.URL) (parsedSkillSource, error) {
 	if len(parts) > 0 && strings.EqualFold(parts[0], "skills-sh") {
 		return parseSkillsShLocator(origin, parts[1:])
 	}
+	// Self-hosted SkillHub deployments expose the skill page under a site
+	// prefix — /space/<namespace>/<slug> — instead of the public /skills/
+	// layout. The download API keys on the slug alone, so keep the last
+	// segment and drop the prefix rather than rejecting the URL.
+	if len(parts) > 2 && strings.EqualFold(parts[0], "space") {
+		trimmed = parts[len(parts)-1]
+	}
 	slug, version, err := slugAndVersionFromPath(trimmed, u.Fragment)
 	if err != nil {
 		return parsedSkillSource{}, err

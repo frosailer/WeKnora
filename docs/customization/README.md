@@ -62,12 +62,13 @@ docs/customization/
 | ZS-21 | 版本信息仅系统管理员可见 | `frontend/src/config/settingsAccess.ts` | 低 | 已实施 |
 | ZS-22 | 指定空间存储配额（按空间 ID 查询 + 覆盖） | 后端 `tenant` repo/service/handler/route，前端 `SystemSettings.vue`、`api/system`、i18n | 低 | 已实施 |
 | ZS-23 | 内置助手工具改名 + 本地文档库 | `internal/agent/tools/product_docs.go`、`internal/productdocs/*`、`zsource-docs/`、提示词、前端工具映射与 i18n | 中低 | 已实施 |
+| ZS-24 | 技能来源支持自建 SkillHub `/space/...` 路径 | `internal/application/service/tenant_skill_source.go` | 低 | 已实施 |
 
 ## 4.1 已确认的决策（2026-11-13）
 
 | 决策点 | 结论 |
 | --- | --- |
-| 实施范围 | 全部已实施（ZS-01 ~ ZS-23） |
+| 实施范围 | 全部已实施（ZS-01 ~ ZS-24） |
 | 账号体系 | 用户名 + 密码登录；注册与成员查找用手机号（复用 `users.email` 列，零 DDL） |
 | 模型厂商 | 厂商下拉只保留「自定义 (OpenAI 兼容接口)」，其余厂商不注册 |
 | 全员可见模型 | 系统管理员创建模型时可勾选「全员可见」（`is_builtin=true`）；编辑模型不改 `managed_by` |

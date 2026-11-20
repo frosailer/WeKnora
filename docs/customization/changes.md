@@ -17,6 +17,7 @@
 | 2026-11-16 | ZS-21 | 设置 → 平台 → 版本信息改为仅系统管理员可见。 |
 | 2026-11-19 | ZS-22 | 系统全局新增「指定空间配额」：按空间 ID 查询并覆盖 storage_quota。 |
 | 2026-11-19 | ZS-23 | 内置助手工具改名 zsource；文档库改由本地 `zsource-docs/` 编译进 app。 |
+| 2026-11-20 | ZS-24 | 技能来源支持自建 SkillHub 的 `/space/<namespace>/<slug>` 路径。 |
 ---
 
 ## ZS-01 品牌名称替换（UI 文案）
@@ -688,4 +689,25 @@
 - Go 单测（`product_docs_test.go`、`productdocs_test.go`）仍引用旧工具名与 `websitedocs.Pages`，`go test` 会编译失败；按约定不维护。
 
 **风险**：中低（工具名、提示词、前端映射三处必须一致；文档为同构副本，分类与页面路径不变）。
+
+---
+
+## ZS-24 技能来源支持自建 SkillHub 的 `/space/...` 路径
+
+**目标**：技能安装的「从来源安装」同时接受官方 `https://skillhub.cn/skills/<publisher>/<slug>` 与自建 SkillHub `http(s)://<host>:<port>/space/<namespace>/<slug>`。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `internal/application/service/tenant_skill_source.go` | `parseRegistryURL` 中新增分支：路径以 `space/` 开头且段数 > 2 时，取最后一段作为 slug（`/space/<namespace>/<slug>`、`/space/<namespace>/skills/<slug>` 都适用），origin 仍为 `scheme://host`，下载地址为 `<origin>/api/v1/download?slug=<slug>` |
+
+**行为与限制**
+
+- 官方 SkillHub（`skillhub.cn`）仍走 `parseSkillHubCNURL`，API 固定 `https://api.skillhub.cn`；自建站点走；通用注册表解析，API 与站点同源。
+- 自建站点若使用不同路径前缀（不是 `space/`），需要再加一个前缀分支，或在来源里直接粘贴 API 地址（`<origin>/api/v1/download?slug=...` 会被当作直链）。
+- 自建实例的下载接口若额外要求命名空间参数（例如 `space=`），当前请求只带 `slug`，需要按实际接口补参数。
+- 前端文案同步：`skillSourceSectionHint` 改为「粘贴 SkillHub 链接，压缩包不超过 {size} MB。」，`skillSourcePlaceholder` 改为「请粘贴完整链接，如 http://77.33.121.31:8088/space/global/dev-expert」（en-US 同步；其它语言未改）。
+
+**风险**：低（只放宽路径解析，下载仍走原有 SSRF 校验与大小限制）。
 
