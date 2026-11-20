@@ -18,6 +18,8 @@
 | 2026-11-19 | ZS-22 | 系统全局新增「指定空间配额」：按空间 ID 查询并覆盖 storage_quota。 |
 | 2026-11-19 | ZS-23 | 内置助手工具改名 zsource；文档库改由本地 `zsource-docs/` 编译进 app。 |
 | 2026-11-20 | ZS-24 | 技能来源支持自建 SkillHub 的 `/space/<namespace>/<slug>` 路径。 |
+| 2026-11-20 | ZS-25 | 工具描述、审批卡片、错误提示与生成 spec 去 WeKnora。 |
+| 2026-11-20 | ZS-26 | 对话实体链接 scheme 改为 `zsource://`，保留对历史 `weknora://` 的解析。 |
 ---
 
 ## ZS-01 品牌名称替换（UI 文案）
@@ -704,10 +706,64 @@
 
 **行为与限制**
 
-- 官方 SkillHub（`skillhub.cn`）仍走 `parseSkillHubCNURL`，API 固定 `https://api.skillhub.cn`；自建站点走；通用注册表解析，API 与站点同源。
+- 官方 SkillHub（`skillhub.cn`）仍走 `parseSkillHubCNURL`，API 固定 `https://api.skillhub.cn`；自建站点走通用注册表解析，API 与站点同源。
 - 自建站点若使用不同路径前缀（不是 `space/`），需要再加一个前缀分支，或在来源里直接粘贴 API 地址（`<origin>/api/v1/download?slug=...` 会被当作直链）。
 - 自建实例的下载接口若额外要求命名空间参数（例如 `space=`），当前请求只带 `slug`，需要按实际接口补参数。
 - 前端文案同步：`skillSourceSectionHint` 改为「粘贴 SkillHub 链接，压缩包不超过 {size} MB。」，`skillSourcePlaceholder` 改为「请粘贴完整链接，如 http://77.33.121.31:8088/space/global/dev-expert」（en-US 同步；其它语言未改）。
 
 **风险**：低（只放宽路径解析，下载仍走原有 SSRF 校验与大小限制）。
+
+---
+
+## ZS-25 用户可触达的内置文案去 WeKnora
+
+**目标**：模型工具描述、审批卡片、错误提示与操作目录（运行时解析 swagger spec）里不再出现 WeKnora。自动化创建时出现的 `weknora` 即审批卡片的服务名。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `internal/agent/tools/operations.go` | `operationApprovalService = "WeKnora"` → `"ZSource"`（审批卡片显示的服务名）；`find_operations` / `run_operation` 描述里的 WeKnora → ZSource |
+| `internal/agent/tools/open_page.go`、`page_tools.go`、`confirmed_tool.go` | 工具描述与 provider 展示名 `WeKnora Cloud` → `ZSource Cloud`、拒绝确认提示改 ZSource |
+| `config/prompt_templates/agent_system_prompt.yaml` | `.weknora/requirements.json` → `.zsource/requirements.json`（ZS-20 改名后的残留） |
+| `internal/agent/tools/data_analysis*.go` | 临时文件前缀 `weknora-data-analysis-*` / `weknora-xls-*` → `zsource-*` |
+| 向量库实现（milvus / tencentvectordb / weaviate） | 维度不匹配报错 `WeKnora embeddings collection…` → `ZSource …` |
+| `internal/infrastructure/docparser/engines.go` | 云解析凭证缺失提示去掉品牌与「Settings → WeKnora Cloud」指引 |
+| `internal/application/service/file/factory.go`、`resource_storage.go` | UI 配置的对象存储默认路径前缀 `weknora` / `weknora/` → `zsource` / `zsource/` |
+| `internal/handler/*.go` | `@x-agent-hint` / `@Description` / `@Param`：`automation.go` 两条 hint 的「WeKnora assistant」、`skill_handler.go` 的「WeKnora Lite」、`sandbox_skill.go`/`skill_catalog.go` 的「host on WeKnora Lite」等改为 ZSource / 智源助手 / the desktop app |
+| **`docs/docs.go`（生成物）** | 运行时 `operations/builtin.go` 读的是 `docs.SwaggerInfo.ReadDoc()`，因此同步替换 spec 里的 hint / description / summary（`WeKnora assistant`、`WeKnora page`、`WeKnora model type`、`the WeKnora host`、`WeKnora Lite`、`When WeKnora persisted`、`WeKnora user UUIDs`）；`$ref` 键名、`WeKnoraCloud` 枚举、`/weknoracloud/*` 路径、GitHub info 保持不变 |
+| `internal/types/{session,assistant,automation,custom_agent,message,page_action,tenant}.go`、`internal/agent/{engine,observe}.go`、`internal/models/model.go`、`internal/sandbox/*` 等 | 生成 spec 的源注释同步，避免下次 `swag init` 回退；顺带把 `Default: /weknora/tenant/skills` 修正为 `/opt/zsource/tenant/skills` |
+| `docs/docs.go` 的 `SwaggerInfo` | `Title` / `Description` 从 `WeKnora API` / `WeKnora 知识库管理系统 API 文档` 改为 `ZSource API` / `智源知识库管理系统 API 文档`（`cmd/server/main.go` 注解早已是智源，之前只是生成物没重跑） |
+
+**有意保留（不可达或属契约）**
+
+- 桌面端 / Lite 窗口文案、`internal/container/sandbox_host.go`；
+- WeKnoraCloud provider 展示名/日志（入口已隐藏）；
+- 出站 UA：`WeKnora-SkillInstaller`、`WeKnora-RSS/1.0`、`WeKnora/1.0`；
+- 协议/契约：`X-WeKnora-Signature`、JWT `aud=weknora`、`WEKNORA_*` 环境变量、`urn:weknora:*`、Redis key、OpenSearch 索引名 `weknora`、`github_com_Tencent_WeKnora_*` 类型名；
+- 模板 ID `weknora_assistant`、ClawHub 包 `@lyingbug/weknora`、CLI 连接配置名。
+
+**风险**：低（纯文案与默认值；对象存储前缀只影响新写入的 key）。
+
+---
+
+## ZS-26 对话实体链接 scheme：`weknora://` → `zsource://`
+
+**目标**：助手回复里引用知识库/文档/分块时使用的 durable URI 不再出现 `weknora://`（前端会把它渲染成实体 chip，原始文本也可能出现在代码块/复制内容里）。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `internal/modelcontext/source_text.go` | `durableURIScheme` 改为 `zsource://`；`durableURIRE` 改为 `(?i)zsource://(kb\|doc\|chunk)/…`；`EncodeDurableURIs` 只识别新 scheme |
+| `frontend/src/utils/weknoraEntityLinks.ts` | `URI_SCHEME` 改为 `zsource://`，`URI_EXACT_RE` / `URI_IN_TEXT_RE` 共用 |
+
+**行为**
+
+- 助手文本只输出 `zsource://kb|doc|chunk/<id>`，前端只识别新 scheme；
+- 不做历史兼容：旧消息里的 `weknora://` 不再解析为实体 chip（本项目不留历史数据）；
+- 未改：函数/类型名 `WeKnoraEntityKind`、`WEKNORA_ENTITY_LINK_CLASS`、localStorage 键（`weknora:*`）、注释与单测（按约定不维护）；
+- `docs/docs.go` 的 spec 里没有 `weknora://` 示例，无需改。
+
+**风险**：低（协议字符串，两端同时替换即可）。
 

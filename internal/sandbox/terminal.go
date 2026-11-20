@@ -202,7 +202,7 @@ func TerminalManagerFrom(client RemoteSandboxClient) (RemoteTerminalManager, boo
 }
 
 // DefaultTerminalIdleDisconnect is how long an interactive terminal may sit
-// without keystrokes or PTY output before WeKnora closes the WebSocket.
+// without keystrokes or PTY output before the platform closes the WebSocket.
 // Closing the socket stops TTL refresh so the sandbox can pause on its own
 // provider timeout. 0 in a stored workspace config means this default.
 const DefaultTerminalIdleDisconnect = 15 * time.Minute

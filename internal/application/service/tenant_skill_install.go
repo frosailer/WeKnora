@@ -1306,7 +1306,7 @@ func describeExecFailure(res *sandbox.ExecuteResult) string {
 // installExecutor resolves the one executor every command of an install runs
 // through. It goes through the capability accessor rather than a bare type
 // assertion so a manager that cannot run install-mode shell reports no
-// capability instead of attempting the install on the WeKnora host.
+// capability instead of attempting the install on the server host.
 func installExecutor(mgr sandbox.Manager) (sandbox.SessionInstallShellExecutor, error) {
 	executor := sessionSandboxInstallShellExecutor(mgr)
 	if executor == nil {

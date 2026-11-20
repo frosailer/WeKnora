@@ -1045,7 +1045,7 @@ func (m *SessionBoundManager) ExecShellCommand(
 
 // ExecShellCommandWithOptions runs a shell command with install-only options.
 // Fallback is explicitly refused so even privileged installer calls never
-// escape onto the WeKnora host machine.
+// escape onto the server host machine.
 func (m *SessionBoundManager) ExecShellCommandWithOptions(
 	ctx context.Context,
 	sessionID string,

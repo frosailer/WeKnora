@@ -63,12 +63,14 @@ docs/customization/
 | ZS-22 | 指定空间存储配额（按空间 ID 查询 + 覆盖） | 后端 `tenant` repo/service/handler/route，前端 `SystemSettings.vue`、`api/system`、i18n | 低 | 已实施 |
 | ZS-23 | 内置助手工具改名 + 本地文档库 | `internal/agent/tools/product_docs.go`、`internal/productdocs/*`、`zsource-docs/`、提示词、前端工具映射与 i18n | 中低 | 已实施 |
 | ZS-24 | 技能来源支持自建 SkillHub `/space/...` 路径 | `internal/application/service/tenant_skill_source.go` | 低 | 已实施 |
+| ZS-25 | 工具描述 / 审批卡片 / 错误提示去 WeKnora（含 `docs/docs.go` 生成的 spec） | `internal/agent/tools/*`、`internal/handler/*`、`docs/docs.go`、提示词 YAML、向量库与文件服务默认值 | 低 | 已实施 |
+| ZS-26 | 对话实体链接 scheme 改 `zsource://` | `internal/modelcontext/source_text.go`、`frontend/src/utils/weknoraEntityLinks.ts` | 低 | 已实施 |
 
 ## 4.1 已确认的决策（2026-11-13）
 
 | 决策点 | 结论 |
 | --- | --- |
-| 实施范围 | 全部已实施（ZS-01 ~ ZS-24） |
+| 实施范围 | 全部已实施（ZS-01 ~ ZS-26） |
 | 账号体系 | 用户名 + 密码登录；注册与成员查找用手机号（复用 `users.email` 列，零 DDL） |
 | 模型厂商 | 厂商下拉只保留「自定义 (OpenAI 兼容接口)」，其余厂商不注册 |
 | 全员可见模型 | 系统管理员创建模型时可勾选「全员可见」（`is_builtin=true`）；编辑模型不改 `managed_by` |
@@ -179,7 +181,7 @@ docs/customization/
 
 ## 5.1 改动面评估
 
-仓库已合并上游 `main-rebs`，`git diff` 的基数不再等于初始定制基线，因此不再给出累计文件数；**以变更总表（ZS-01 ~ ZS-22）列出的文件为准**。逻辑改动集中在 6 处入口裁剪（纯删除，不新增分支）和 1 条深色模式 logo 反色规则；其余全部是字符串 / 颜色 / 资源替换。
+仓库已合并上游 `main-rebs`，`git diff` 的基数不再等于初始定制基线，因此不再给出累计文件数；**以变更总表（ZS-01 ~ ZS-26）列出的文件为准**。逻辑改动集中在 6 处入口裁剪（纯删除，不新增分支）和 1 条深色模式 logo 反色规则；其余全部是字符串 / 颜色 / 资源替换。
 
 | 类别 | 文件 | 是否必需 | 上游冲突面 | 可再压缩吗 |
 | --- | --- | --- | --- | --- |

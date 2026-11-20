@@ -336,7 +336,7 @@ type Config struct {
 	// DefaultDockerHost.
 	DockerHost string
 
-	// DockerTLSCertPath is a directory on the WeKnora host holding
+	// DockerTLSCertPath is a directory on the server host holding
 	// ca.pem / cert.pem / key.pem. Required for a TCP daemon; unix sockets
 	// do not use TLS.
 	DockerTLSCertPath string

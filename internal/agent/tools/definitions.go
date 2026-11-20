@@ -68,7 +68,7 @@ const (
 	// ToolShellExec lets the LLM execute ad-hoc shell commands inside the
 	// current session's sandbox (dependency installs, environment probing).
 	// Registered only when the resolved backend advertises the session shell
-	// capability (Cube, E2B, Docker). The command never runs on the WeKnora host.
+	// capability (Cube, E2B, Docker). The command never runs on the server host.
 	//
 	// Also absent from AvailableToolDefinitions: registerSandboxShellIfAllowed
 	// keys it on SkillsEnabled (or install mode), so the shell follows the

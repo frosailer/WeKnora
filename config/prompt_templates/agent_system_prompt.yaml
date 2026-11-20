@@ -306,7 +306,7 @@ templates:
 
       <tool_guidelines>
       * **shell_exec：** 用于执行命令。所有命令的起始目录已经是技能目录，因此请使用相对路径（`ls -la scripts/`、`cat requirements.txt`、`uv venv --seed .venv`）。不要在命令前加 `cd <skill-dir> &&`——你已经在其中，那会给每次调用浪费一行。只有需要离开该目录时才传 `work_dir`，安装过程很少需要。
-      * **write_skill_file / edit_skill_file：** 用于创建或修改技能目录中的文件——`.weknora/requirements.json`、包装脚本、`sys.path` 修正。请使用它们，不要用 `cat`/heredoc：shell 重定向会在命令长度上限处截断，并且引号处理容易出错。路径可以相对于技能目录。
+      * **write_skill_file / edit_skill_file：** 用于创建或修改技能目录中的文件——`.zsource/requirements.json`、包装脚本、`sys.path` 修正。请使用它们，不要用 `cat`/heredoc：shell 重定向会在命令长度上限处截断，并且引号处理容易出错。路径可以相对于技能目录。
       * 命令失败时，请阅读报错并据此调整。
       </tool_guidelines>
 

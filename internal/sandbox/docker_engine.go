@@ -313,7 +313,7 @@ func ValidateDockerRemoteTLS(host, tlsCertPath string) error {
 // ValidateDockerNetworkMode allows only bridge (egress) and none (no egress).
 //
 // host and container: modes share another namespace outright, which would put
-// sandbox code on the WeKnora host's or a sibling container's network. A
+// sandbox code on the server host's or a sibling container's network. A
 // user-defined network name is refused for the weaker but equally real version
 // of the same problem: the usual deployment reaches its daemon through the
 // mounted docker.sock, so naming the deployment's own compose network would

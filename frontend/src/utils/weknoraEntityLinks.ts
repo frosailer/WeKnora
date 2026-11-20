@@ -10,8 +10,9 @@ export type WeKnoraEntityLinkLabels = Record<WeKnoraEntityKind, string>
 export const WEKNORA_ENTITY_LINK_CLASS = 'weknora-entity-link'
 
 const URI_BODY = '(kb|doc|chunk)/([0-9A-Za-z][0-9A-Za-z_-]*)'
-const URI_EXACT_RE = new RegExp(`^weknora://${URI_BODY}$`, 'i')
-const URI_IN_TEXT_RE = new RegExp(`weknora://${URI_BODY}`, 'gi')
+const URI_SCHEME = 'zsource://'
+const URI_EXACT_RE = new RegExp(`^${URI_SCHEME}${URI_BODY}$`, 'i')
+const URI_IN_TEXT_RE = new RegExp(`${URI_SCHEME}${URI_BODY}`, 'gi')
 const HREF_RE = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i
 const SKIPPED_TAGS = new Set(['code', 'pre', 'a', 'button', 'svg', 'math'])
 

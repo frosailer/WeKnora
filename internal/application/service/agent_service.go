@@ -1595,7 +1595,7 @@ func (s *agentService) registerTools(
 	return nil
 }
 
-// assistantWriteToolRisk are the direct tools of the WeKnora assistant that
+// assistantWriteToolRisk are the direct tools of the ZSource assistant that
 // change data outside the operation catalog. Its access level decides which
 // of them ask the user first, as it does for catalog operations.
 var assistantWriteToolRisk = map[string]operations.Risk{

@@ -169,7 +169,7 @@ func (e *AgentEngine) SetQuestionOrigin(origin *QuestionOriginInfo) {
 	e.questionOrigin = origin
 }
 
-// SetPageContext records the WeKnora page the user has open for this turn;
+// SetPageContext records the ZSource page the user has open for this turn;
 // nil clears it.
 func (e *AgentEngine) SetPageContext(page *PageContextInfo) {
 	e.pageContext = page
