@@ -275,11 +275,8 @@ import {
   type McpEndpointToolCatalog,
 } from '@/api/mcp-endpoint'
 import {
-  buildClaudeCodeCommand,
-  buildHttpClientSnippet,
-  buildVsCodeClientSnippet,
   buildMcpEndpointUrl,
-  buildStdioBridgeSnippet,
+  buildZEngineClientSnippet,
   groupTools,
 } from './mcpServerIntegration'
 
@@ -345,11 +342,9 @@ const connectSnippets = computed(() => {
   const ep = editing.value
   if (!ep) return []
   const url = endpointUrl(ep)
+  // 只保留 Streamable HTTP 一种接入方式，内容按 ZEngine 的 remote 格式给出。
   return [
-    { key: 'http', text: buildHttpClientSnippet(ep.name, url, freshToken.value, ep.id) },
-    { key: 'vscode', text: buildVsCodeClientSnippet(ep.name, url, freshToken.value, ep.id) },
-    { key: 'claudeCode', text: buildClaudeCodeCommand(ep.name, url, freshToken.value, ep.id) },
-    { key: 'stdio', text: buildStdioBridgeSnippet(ep.name, url, freshToken.value, ep.id) },
+    { key: 'http', text: buildZEngineClientSnippet(ep.name, url, freshToken.value, ep.id) },
   ]
 })
 

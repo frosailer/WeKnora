@@ -19,7 +19,8 @@
 | 2026-11-19 | ZS-23 | 内置助手工具改名 zsource；文档库改由本地 `zsource-docs/` 编译进 app。 |
 | 2026-11-20 | ZS-24 | 技能来源支持自建 SkillHub 的 `/space/<namespace>/<slug>` 路径。 |
 | 2026-11-20 | ZS-25 | 工具描述、审批卡片、错误提示与生成 spec 去 WeKnora。 |
-| 2026-11-20 | ZS-26 | 对话实体链接 scheme 改为 `zsource://`，保留对历史 `weknora://` 的解析。 |
+| 2026-11-20 | ZS-26 | 对话实体链接 scheme 改为 `zsource://`；不兼容旧 `weknora://`。 |
+| 2026-11-20 | ZS-27 | MCP 接入面板只保留 Streamable HTTP，内容改为 ZEngine（zengine.json）的 remote 配置。 |
 ---
 
 ## ZS-01 品牌名称替换（UI 文案）
@@ -766,4 +767,27 @@
 - `docs/docs.go` 的 spec 里没有 `weknora://` 示例，无需改。
 
 **风险**：低（协议字符串，两端同时替换即可）。
+
+---
+
+## ZS-27 MCP 接入面板只保留 Streamable HTTP（ZEngine 配置）
+
+**目标**：设置 → 集成 → MCP Server 的「客户端配置」只保留第一个「Streamable HTTP」，内容改成 ZEngine（配置文件名 zengine.json）的 remote 写法。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `frontend/src/views/integrations/McpServerIntegrationSettings.vue` | `connectSnippets` 只返回 `http` 一项；移除 VS Code / Claude Code / STDIO 的 import |
+| `frontend/src/views/integrations/mcpServerIntegration.ts` | 新增 `buildZEngineClientSnippet()`，输出 `{"mcp":{"<name>":{"type":"remote","url":"…","enabled":true,"headers":{"Authorization":"Bearer …"}}}}`；`mcpServerKey()` 前缀 `weknora-` → `zsource-`（无 ASCII 名时的兜底同样改为 `zsource`）。原 `buildHttpClientSnippet` / `buildVsCodeClientSnippet` / `buildClaudeCodeCommand` / `buildStdioBridgeSnippet` 保留（不再被页面使用，单测仍引用） |
+| `frontend/src/i18n/locales/{zh-CN,en-US}.ts` | `integrations.mcpserver.snippet.httpDesc` 改为「将以下 JSON 合并到 zengine.json 的 mcp 字段」；其余 `vscode*` / `claudeCode*` / `stdio*` 键保留但不再展示 |
+
+**行为**
+
+- 「客户端配置」只显示一个标签页「Streamable HTTP」，代码块为 ZEngine 的 `mcp` 配置（字段顺序 type / url / headers / enabled），复制可直接合并到 `zengine.json`；
+- token 缺省时仍用 `<YOUR_TOKEN>` 占位；
+- 客户端里的服务名变成 `zsource-<endpoint-slug>`；
+- 其它接入方式（VS Code / Claude Code / STDIO）不再在界面出现，后端能力未改动。
+
+**风险**：低（纯前端展示与文案）。
 

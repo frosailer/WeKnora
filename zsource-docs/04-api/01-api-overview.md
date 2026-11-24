@@ -17,7 +17,7 @@ BASE=http://localhost:8080
 
 认证由 `internal/middleware/auth.go` 的 `Auth` 中间件统一处理，按以下顺序尝试：
 
-### JWT Bearer（Web 用户） {#_1-jwt-bearer-web-用户}
+### JWT Bearer（Web 用户）
 
 ```
 Authorization: Bearer <access_token>
@@ -27,7 +27,7 @@ Authorization: Bearer <access_token>
 - 可选请求头 `X-Tenant-ID: <tenant_id>`：在 JWT 指向的空间之外切换目标空间（须为该空间活跃成员，或具备 `CanAccessAllTenants` 跨空间超管属性）。畸形或 `0` 值直接返回 400。
 - 若 JWT 未解析出任何空间且接口非“无空间可用”白名单（如 `/auth/me`、`/me/invitations` 等），返回 409 `{"code":"TENANT_REQUIRED"}`。
 
-### Embed publish token（匿名嵌入端） {#_3-embed-publish-token-匿名嵌入端}
+### Embed publish token（匿名嵌入端）
 
 `/api/v1/embed/:channel_id/*` 公开路由使用独立的 `EmbedAuth` 中间件（`internal/middleware/embed_auth.go`）：
 
@@ -211,7 +211,7 @@ X-Accel-Buffering: no
 - **同一文件的直链在有效期内复用**，重复请求不会反复签发凭证，客户端与 CDN 缓存因此能命中。
 
 
-## 检索接口怎么选 {#retrieval-api}
+## 检索接口怎么选
 
 对外有两个检索接口，都要求 API Key 有 `retrieve`（或 full）权限，都返回 `SearchResult` 列表。
 
