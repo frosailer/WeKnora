@@ -22,6 +22,7 @@
 | 2026-11-20 | ZS-26 | 对话实体链接 scheme 改为 `zsource://`；不兼容旧 `weknora://`。 |
 | 2026-11-20 | ZS-27 | MCP 接入面板只保留 Streamable HTTP，内容改为 ZEngine（zengine.json）的 remote 配置。 |
 | 2026-12-01 | ZS-28 | 修复 `zsource://` 实体链接不渲染成可点击 chip（ZS-26 漏改的守卫）；Compose 项目名固定为 `zsource`。 |
+| 2026-12-01 | ZS-29 | app 镜像内二进制 `WeKnora` → `ZSource`（`PROD_BINARY_NAME`），开发/Lite 产物名不变。 |
 ---
 
 ## ZS-01 品牌名称替换（UI 文案）
@@ -819,3 +820,31 @@
 
 **风险**：低（一处守卫 + 一处 Compose 元数据）；沙箱镜像与卷名相关的操作按上面的注意事项执行。
 
+
+---
+
+## ZS-29 app 镜像内二进制改名 ZSource
+
+**目标**：`docker build` 出来的 app 镜像不再以 `./WeKnora` 作为 `Cmd`，容器内进程名统一为 `ZSource`。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `Makefile` | 新增 `PROD_BINARY_NAME=ZSource`；`build-prod` 改为 `-o $(PROD_BINARY_NAME)`；`clean` 一并删除该产物。`BINARY_NAME=WeKnora` 保留给 `build` / `run` / `build-lite` |
+| `docker/Dockerfile.app` | `COPY --from=builder /app/ZSource .`；`CMD ["./ZSource"]` |
+| `docker/config/supervisord.conf` | `[program:WeKnora]` → `[program:ZSource]`、`command=/app/ZSource`、日志名 `ZSource.log`（该文件当前没有被任何镜像引用，属同步修正，避免留下失效路径） |
+| `.gitignore` | 新增 `ZSource`，避免构建产物被误提交 |
+
+**行为**
+
+- 镜像入口不变：`ENTRYPOINT ["./scripts/docker-entrypoint.sh"]` 用 `exec gosu appuser "$@"` 启动 `CMD`，脚本里没有硬编码二进制名，所以只改 `CMD` 与 `COPY` 即可；
+- 二进制内通过 `os.Executable()` 取路径的地方（`internal/envfile`、`internal/logger`）只依赖所在目录，不依赖文件名；
+- 健康检查是 `curl http://localhost:8080/health`，与二进制名无关；
+- Lite 链路（`make build-lite`、`deploy/weknora-lite.service`、`release-lite.yml`、`scripts/package-lite.sh`）不改，产物仍是 `WeKnora-lite`；开发用 `make build` / `make run` 仍产出 `./WeKnora`。
+
+**生效方式**：`docker compose build app && docker compose up -d app`。若外部脚本按容器内路径 `/app/WeKnora` 执行命令，或在 compose 里覆盖了 `command`，需同步改成 `/app/ZSource`。
+
+**回退**：把 `docker/Dockerfile.app` 两处 `ZSource` 改回 `WeKnora`，并让 `build-prod` 用回 `$(BINARY_NAME)`。
+
+**风险**：低（只影响镜像内文件名，未改接口、环境变量与进程对外标识）。

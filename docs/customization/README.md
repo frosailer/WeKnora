@@ -13,7 +13,7 @@
 | 产品名 | 中文「智源」，英文「ZSource」；必要处可同时出现「智源 ZSource」 |
 | 品牌色 | 蓝色系，主色 `#1F5EFF`，辅助 `#00C2D1`（取自根目录 `example.svg`） |
 | 改动范围 | `frontend/`（界面、i18n、主题）为主；`config/prompt_templates/`、`config/builtin_agents.yaml` 等后端文案为辅 |
-| 不改的东西 | 数据库表/集合名、`WEKNORA_*` 环境变量、HTTP 头（`X-WeKnora-*`）、JWT `aud`、内置 ID（`builtin-weknora-assistant`、`weknora_assistant`、`weknoracloud`）、`weknora://` 协议、localStorage 键（`WeKnora_settings` / `WeKnora_theme`）、二进制名 `weknora` |
+| 不改的东西 | 数据库表/集合名、`WEKNORA_*` 环境变量、HTTP 头（`X-WeKnora-*`）、JWT `aud`、内置 ID（`builtin-weknora-assistant`、`weknora_assistant`、`weknoracloud`）、localStorage 键（`WeKnora_settings` / `WeKnora_theme`）；durable URI 协议已改 `zsource://`（ZS-26），app 镜像内二进制名为 `ZSource`（ZS-29），Lite 版二进制仍为 `WeKnora-lite`（不在改造范围） |
 | 兼容性 | 不考虑历史兼容（未上线使用过），但仍**不改接口契约**，避免前端/后端互相引用断裂 |
 | 测试投入 | 最小：以前端 `vite build` 通过 + 后端 `go build ./...` 通过 + 关键页面手点为准 |
 
@@ -70,12 +70,13 @@ docs/customization/
 | ZS-26 | 对话实体链接 scheme 改 `zsource://` | `internal/modelcontext/source_text.go`、`frontend/src/utils/weknoraEntityLinks.ts` | 低 | 已实施 |
 | ZS-27 | MCP 接入只留 Streamable HTTP（ZEngine 配置） | `frontend/src/views/integrations/McpServerIntegrationSettings.vue`、`mcpServerIntegration.ts`、i18n ×2 | 低 | 已实施 |
 | ZS-28 | 修复 `zsource://` 实体链接 chip 不渲染；Compose 项目名固定为 `zsource` | `frontend/src/utils/weknoraEntityLinks.ts`、`docker-compose.yml` | 低（沙箱镜像需重建一次） | 已实施 |
+| ZS-29 | app 镜像内二进制 `WeKnora` → `ZSource` | `Makefile`（`PROD_BINARY_NAME`）、`docker/Dockerfile.app`、`docker/config/supervisord.conf`、`.gitignore` | 低（需重建 app 镜像） | 已实施 |
 
 ## 4.1 已确认的决策（2026-11-13）
 
 | 决策点 | 结论 |
 | --- | --- |
-| 实施范围 | 全部已实施（ZS-01 ~ ZS-28） |
+| 实施范围 | 全部已实施（ZS-01 ~ ZS-29） |
 | 账号体系 | 用户名 + 密码登录；注册与成员查找用手机号（复用 `users.email` 列，零 DDL） |
 | 模型厂商 | 厂商下拉只保留「自定义 (OpenAI 兼容接口)」，其余厂商不注册 |
 | 全员可见模型 | 系统管理员创建模型时可勾选「全员可见」（`is_builtin=true`）；编辑模型不改 `managed_by` |

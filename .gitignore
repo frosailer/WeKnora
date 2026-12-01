@@ -30,6 +30,7 @@ logs/
 
 WeKnora
 WeKnora-lite
+ZSource
 cmd/desktop/build/bin/
 /models/
 test/data/mswag.txt

@@ -74,6 +74,9 @@ help:
 
 # Go related variables
 BINARY_NAME=WeKnora
+# 生产镜像（docker/Dockerfile.app）里的二进制名，镜像的 CMD 用它。
+# 本地开发（build / run）与 Lite（build-lite）仍沿用 BINARY_NAME。
+PROD_BINARY_NAME=ZSource
 MAIN_PATH=./cmd/server
 
 # Docker related variables
@@ -132,7 +135,7 @@ model-catalog-diff:
 # Clean build artifacts
 clean:
 	go clean
-	rm -f $(BINARY_NAME)
+	rm -f $(BINARY_NAME) $(PROD_BINARY_NAME)
 
 # Build Docker image
 docker-build-app:
@@ -296,7 +299,7 @@ build-prod:
 	BUILD_TIME=$${BUILD_TIME:-unknown}; \
 	GO_VERSION=$${GO_VERSION:-unknown}; \
 	LDFLAGS="-X 'github.com/Tencent/WeKnora/internal/handler.Version=$$VERSION' -X 'github.com/Tencent/WeKnora/internal/handler.Edition=standard' -X 'github.com/Tencent/WeKnora/internal/handler.CommitID=$$COMMIT_ID' -X 'github.com/Tencent/WeKnora/internal/handler.BuildTime=$$BUILD_TIME' -X 'github.com/Tencent/WeKnora/internal/handler.GoVersion=$$GO_VERSION' -X 'google.golang.org/protobuf/reflect/protoregistry.conflictPolicy=warn'"; \
-	go build -tags "$(GO_BUILD_TAGS)" -ldflags="-w -s $$LDFLAGS" -o $(BINARY_NAME) $(MAIN_PATH)
+	go build -tags "$(GO_BUILD_TAGS)" -ldflags="-w -s $$LDFLAGS" -o $(PROD_BINARY_NAME) $(MAIN_PATH)
 
 # Build Lite version (single binary, SQLite + in-memory queue)
 # 会先构建前端到 web/，再构建 Go 二进制；SKIP_FRONTEND=1 可跳过前端
