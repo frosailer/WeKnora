@@ -21,6 +21,7 @@
 | 2026-11-20 | ZS-25 | 工具描述、审批卡片、错误提示与生成 spec 去 WeKnora。 |
 | 2026-11-20 | ZS-26 | 对话实体链接 scheme 改为 `zsource://`；不兼容旧 `weknora://`。 |
 | 2026-11-20 | ZS-27 | MCP 接入面板只保留 Streamable HTTP，内容改为 ZEngine（zengine.json）的 remote 配置。 |
+| 2026-12-01 | ZS-28 | 修复 `zsource://` 实体链接不渲染成可点击 chip（ZS-26 漏改的守卫）；Compose 项目名固定为 `zsource`。 |
 ---
 
 ## ZS-01 品牌名称替换（UI 文案）
@@ -790,4 +791,31 @@
 - 其它接入方式（VS Code / Claude Code / STDIO）不再在界面出现，后端能力未改动。
 
 **风险**：低（纯前端展示与文案）。
+
+---
+
+## ZS-28 修复实体链接不可点击；Compose 项目名固定为 zsource
+
+**目标**：ZS-26 把 durable URI 改成 `zsource://` 后，助手回复里的知识库 / 文档引用在对话中显示为文字但点不开；另外沙箱容器在 Docker Desktop 里被归到 `weknora` 项目。
+
+**根因**
+
+1. `renderWeKnoraEntityLinks` 的提前返回守卫还写着 `/weknora:\/\//i`，而正则是 `zsource://`。守卫永远不通过，函数原样返回 HTML，于是 `<a href="zsource://doc/…">` 没被换成 `<span class="weknora-entity-link" data-entity-kind data-entity-id>`；随后 DOMPurify 的 `ALLOWED_URI_REGEXP`（`markdownDomPurify.ts`，不含 `zsource:`）把 href 剥掉，链接只剩文本 → 看得见、点不动。旧构建产物中也只有 `weknora:`（守卫）这一处旧字面量，`zsource:` 只有新 scheme，可对上。
+2. `docker-compose.yml` 没有顶层 `name:`，Compose 项目名取当前目录名；在 `WeKnora/` 目录里 `docker compose build` 会把 `com.docker.compose.project=weknora` 打进沙箱镜像（实测 `jsnx/zsource-sandbox:main` 的镜像标签为 `{"com.docker.compose.project":"weknora","com.docker.compose.service":"sandbox","com.docker.compose.version":"2.27.0"}`）。应用创建会话沙箱容器时不传容器名（`ContainerCreateOptions` 无 `Name`），Docker 生成随机名（如 `quizzical_jones`），容器继承镜像标签，于是在桌面端显示为 `weknora` 项目。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `frontend/src/utils/weknoraEntityLinks.ts` | 守卫改为 `html.toLowerCase().includes(URI_SCHEME)`，与 `URI_IN_TEXT_RE` 共用同一个 scheme 常量，不再写死协议名 |
+| `docker-compose.yml` | 顶层新增 `name: ${COMPOSE_PROJECT_NAME:-zsource}`，项目名不再随目录名变化 |
+
+**行为与注意事项**
+
+- 修好后，`zsource://kb|doc|chunk/<id>` 重新渲染为可点击 chip，点击走 `AgentStreamDisplay` 的 `openWeKnoraEntity`；前端需重建镜像（`docker compose build frontend`）。
+- 沙箱容器上的 `weknora` 项目标签来自镜像，**重建沙箱镜像后才会消失**：`docker compose --profile full build sandbox`，并删掉已存在的旧沙箱容器让应用重建（`docker ps -a --filter label=com.zsource.sandbox.managed=true`）。
+- 存量部署若卷名仍是 `weknora_*`（即旧项目名是 `weknora`），直接使用新文件会让 Compose 另建一套空卷。此时在 `.env` 里设 `COMPOSE_PROJECT_NAME=weknora` 保持原名，或先迁移数据；本机当前卷已是 `zsource_*`，改名无影响。
+- 容器随机名是上游行为（创建时不指定名字，靠 `com.zsource.sandbox.managed` 等标签识别与回收），本次不改，避免与残留同名容器冲突导致沙箱创建失败。
+
+**风险**：低（一处守卫 + 一处 Compose 元数据）；沙箱镜像与卷名相关的操作按上面的注意事项执行。
 

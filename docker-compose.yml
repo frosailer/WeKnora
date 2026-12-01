@@ -1,3 +1,6 @@
+# Compose 项目名固定为 zsource
+name: ${COMPOSE_PROJECT_NAME:-zsource}
+
 services:
   frontend:
     image: jsnx/zsource-ui:${WEKNORA_VERSION:-latest}

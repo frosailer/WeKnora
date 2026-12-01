@@ -24,6 +24,9 @@
 ```
 docs/customization/
 ├── README.md          # 本文件：总览、变更总表、验收清单
+├── requirements.md    # 需求文档：RQ-001 ~ RQ-036
+├── technical.md       # 技术文档：实现方案、落点与契约
+├── testing.md         # 测试文档：用例、回归与验收
 ├── changes.md         # 逐条变更明细（ZS-xxx）
 ├── upstream-sync.md   # 上游同步工作流
 └── tools/             # 幂等脚本（可选，见 upstream-sync.md）
@@ -66,12 +69,13 @@ docs/customization/
 | ZS-25 | 工具描述 / 审批卡片 / 错误提示去 WeKnora（含 `docs/docs.go` 生成的 spec） | `internal/agent/tools/*`、`internal/handler/*`、`docs/docs.go`、提示词 YAML、向量库与文件服务默认值 | 低 | 已实施 |
 | ZS-26 | 对话实体链接 scheme 改 `zsource://` | `internal/modelcontext/source_text.go`、`frontend/src/utils/weknoraEntityLinks.ts` | 低 | 已实施 |
 | ZS-27 | MCP 接入只留 Streamable HTTP（ZEngine 配置） | `frontend/src/views/integrations/McpServerIntegrationSettings.vue`、`mcpServerIntegration.ts`、i18n ×2 | 低 | 已实施 |
+| ZS-28 | 修复 `zsource://` 实体链接 chip 不渲染；Compose 项目名固定为 `zsource` | `frontend/src/utils/weknoraEntityLinks.ts`、`docker-compose.yml` | 低（沙箱镜像需重建一次） | 已实施 |
 
 ## 4.1 已确认的决策（2026-11-13）
 
 | 决策点 | 结论 |
 | --- | --- |
-| 实施范围 | 全部已实施（ZS-01 ~ ZS-27） |
+| 实施范围 | 全部已实施（ZS-01 ~ ZS-28） |
 | 账号体系 | 用户名 + 密码登录；注册与成员查找用手机号（复用 `users.email` 列，零 DDL） |
 | 模型厂商 | 厂商下拉只保留「自定义 (OpenAI 兼容接口)」，其余厂商不注册 |
 | 全员可见模型 | 系统管理员创建模型时可勾选「全员可见」（`is_builtin=true`）；编辑模型不改 `managed_by` |
@@ -204,7 +208,7 @@ docs/customization/
 | 全局模型服务端 | `internal/handler/model.go`、`internal/handler/dto/model.go`、`internal/application/service/model.go` | 必需（明确需求） | 中 | 不能 |
 | 账号体系 | `internal/types/user.go`、`service/user.go`、`handler/{auth,tenant_member,tenant_invitation,auth_register_by_invite,system}.go`、`types/organization.go`、`Login.vue`、`api/auth`、3 个管理弹窗、i18n ×2 | 必需（明确需求） | 中（认证协议） | 不能 |
 
-**结论**：除入口裁剪和深色模式 logo 规则外，其余改动都是需求直接对应的最小编辑；没有新增分支逻辑、没有改接口、没有动 ID/存储键。资源文件占 27 个，属一次性替换，升级时按 `upstream-sync.md` 的冲突热区表处理。
+**结论**：除入口裁剪和深色模式 logo 规则外，其余改动都是需求直接对应的最小编辑；接口层面只有 ZS-22 新增 1 个管理接口（`/system/admin/tenants/:id/storage-quota`），未改数据结构、ID 与存储键。资源文件占 27 个，属一次性替换；升级时按 `upstream-sync.md` 的冲突热区表处理，需求层面的完整清单见 `requirements.md`。
 
 ## 6. 构建与验收
 

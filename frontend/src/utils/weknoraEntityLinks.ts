@@ -40,7 +40,7 @@ function entityOpenTag(ref: WeKnoraEntityRef, labels: WeKnoraEntityLinkLabels): 
  * DOMPurify, whose URI allowlist would otherwise strip the `weknora:` scheme.
  */
 export function renderWeKnoraEntityLinks(html: string, labels: WeKnoraEntityLinkLabels): string {
-  if (!html || !/weknora:\/\//i.test(html)) return html
+  if (!html || !html.toLowerCase().includes(URI_SCHEME)) return html
   const parts = html.split(/(<[^>]*>)/)
   const skipDepth = new Map<string, number>()
   let skipping = 0
