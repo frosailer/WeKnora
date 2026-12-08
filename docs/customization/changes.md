@@ -23,6 +23,7 @@
 | 2026-11-20 | ZS-27 | MCP 接入面板只保留 Streamable HTTP，内容改为 ZEngine（zengine.json）的 remote 配置。 |
 | 2026-12-01 | ZS-28 | 修复 `zsource://` 实体链接不渲染成可点击 chip（ZS-26 漏改的守卫）；Compose 项目名固定为 `zsource`。 |
 | 2026-12-01 | ZS-29 | app 镜像内二进制 `WeKnora` → `ZSource`（`PROD_BINARY_NAME`），开发/Lite 产物名不变。 |
+| 2026-12-01 | ZS-30 | 模型请求的 `User-Agent` 由 `WeKnora` 改为 `ZSource`（网关侧看到的调用标识）。 |
 ---
 
 ## ZS-01 品牌名称替换（UI 文案）
@@ -848,3 +849,30 @@
 **回退**：把 `docker/Dockerfile.app` 两处 `ZSource` 改回 `WeKnora`，并让 `build-prod` 用回 `$(BINARY_NAME)`。
 
 **风险**：低（只影响镜像内文件名，未改接口、环境变量与进程对外标识）。
+
+---
+
+## ZS-30 模型请求的调用标识改为 ZSource
+
+**目标**：模型网关（以及各厂商控制台）看到的调用方标识不再是 `weknora`。
+
+**根因**：所有模型请求（chat / embedding / rerank / 音频等）统一经过 `internal/models/api/endpoint.go` 的 `Endpoint.newPost`，它在最后一步写死 `User-Agent: WeKnora`，网关按 UA 归类，所以全部显示成 weknora。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `internal/models/api/endpoint.go:135` | `req.Header.Set("User-Agent", "WeKnora")` → `"ZSource"` |
+
+**行为**
+
+- 只有这一处生产代码设置模型请求 UA（`internal/models` 下其余客户端都复用该 `Endpoint`；`vlm/weknoracloud.go` 不设 UA，用 Go 默认值）；
+- `User-Agent` 不在 `ApplyCustomHeaders` 的保留头清单里，但它在自定义头**之后**写入（`endpoint.go` 先应用自定义头，随后无条件设置 UA），会把模型配置里的同名自定义头覆盖掉，所以只能改代码；
+- 未改 `X-Conversation-ID`（会话 UUID）与各厂商签名/鉴权头；`WEKNORA_*` 环境变量、服务名、`X-WeKnora-*` 协议头不变；
+- `endpoint_test.go` / `session_headers_test.go` / `retry_test.go` 里仍断言旧 UA，按约定不维护单测，需要时可自行改成 `ZSource`。
+
+**生效方式**：`docker compose build app && docker compose up -d app`。
+
+**回退**：把 UA 字符串改回 `WeKnora`。
+
+**风险**：低（只影响出站请求的 UA；若厂商 WAF 按 UA 放行需要同步加白名单）。
