@@ -442,12 +442,16 @@ const registerData = reactive<{ [key: string]: any }>({
   confirmPassword: ''
 })
 
+// 用户名只允许小写字母和数字（后端登录会统一 ToLower 后查询，其它字符建出来的账号无法登录）。
+const USERNAME_PATTERN = /^[a-z0-9]+$/
+
 // Login form validation rules
 const formRules = computed(() => ({
   username: [
     { required: true, message: t('auth.usernameRequired'), type: 'error' },
     { min: 2, message: t('auth.usernameMinLength'), type: 'error' },
-    { max: 20, message: t('auth.usernameMaxLength'), type: 'error' }
+    { max: 20, message: t('auth.usernameMaxLength'), type: 'error' },
+    { pattern: USERNAME_PATTERN, message: t('auth.usernameInvalid'), type: 'error' }
   ],
   password: [
     { required: true, message: t('auth.passwordRequired'), type: 'error' },
@@ -462,11 +466,7 @@ const registerRules = computed(() => ({
     { required: true, message: t('auth.usernameRequired'), type: 'error' },
     { min: 2, message: t('auth.usernameMinLength'), type: 'error' },
     { max: 20, message: t('auth.usernameMaxLength'), type: 'error' },
-    {
-      pattern: /^[a-zA-Z0-9_\u4e00-\u9fa5]+$/,
-      message: t('auth.usernameInvalid'),
-      type: 'error'
-    }
+    { pattern: USERNAME_PATTERN, message: t('auth.usernameInvalid'), type: 'error' }
   ],
   email: [
     { required: true, message: t('auth.emailRequired'), type: 'error' },

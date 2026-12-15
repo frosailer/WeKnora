@@ -160,6 +160,8 @@ const rules = computed<Record<string, FormRule[]>>(() => ({
   username: [
     { required: true, message: t('system.globalSettings.createUser.validation.usernameRequired'), trigger: 'blur' },
     { min: 2, max: 50, message: t('system.globalSettings.createUser.validation.usernameLength'), trigger: 'blur' },
+    // 登录按小写字母匹配，其它字符建出来的账号无法登录。
+    { pattern: /^[a-z0-9]+$/, message: t('system.globalSettings.createUser.validation.usernameFormat'), trigger: 'blur' },
   ],
   // 复用 email 字段承载手机号
   email: [

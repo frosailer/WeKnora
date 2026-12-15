@@ -24,6 +24,7 @@
 | 2026-12-01 | ZS-28 | 修复 `zsource://` 实体链接不渲染成可点击 chip（ZS-26 漏改的守卫）；Compose 项目名固定为 `zsource`。 |
 | 2026-12-01 | ZS-29 | app 镜像内二进制 `WeKnora` → `ZSource`（`PROD_BINARY_NAME`），开发/Lite 产物名不变。 |
 | 2026-12-01 | ZS-30 | 模型请求的 `User-Agent` 由 `WeKnora` 改为 `ZSource`（网关侧看到的调用标识）。 |
+| 2026-12-01 | ZS-31 | 用户名只允许小写字母和数字：登录、注册、管理员创建用户三处表单统一校验。 |
 ---
 
 ## ZS-01 品牌名称替换（UI 文案）
@@ -876,3 +877,34 @@
 **回退**：把 UA 字符串改回 `WeKnora`。
 
 **风险**：低（只影响出站请求的 UA；若厂商 WAF 按 UA 放行需要同步加白名单）。
+
+---
+
+## ZS-31 用户名只允许小写字母和数字
+
+**目标**：登录、注册（含邀请注册）、管理员建号三处表单的用户名只接受 `[a-z0-9]`，不再允许大写、下划线、中文等字符。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `frontend/src/views/auth/Login.vue` | 新增模块级 `USERNAME_PATTERN = /^[a-z0-9]+$/`；登录表单 `formRules.username` 增加 `pattern` 规则（原来只有长度校验）；注册表单 `registerRules.username` 的正则由 `^[a-zA-Z0-9_\u4e00-\u9fa5]+$` 换成同一常量 |
+| `frontend/src/views/system/CreateUserDialog.vue` | 用户名规则增加同一条 `pattern`（管理员建号走的是另一套 `system.globalSettings.createUser.validation.*` 文案） |
+| `frontend/src/i18n/locales/{zh-CN,en-US}.ts` | `auth.usernameInvalid` 改为「请输入正确研管账号」（en: `Enter a valid account`）；`auth.usernamePlaceholder` 与 `createUser.usernamePlaceholder` 补上格式说明；新增 `createUser.validation.usernameFormat` |
+
+**行为**
+
+- 前端在后端登录前就拦住非法字符，登录 / 注册页的用户名格式错误统一提示「请输入正确研管账号」（规则本身不写进提示，只说明账号不正确）；
+- 管理员创建用户也受同一约束——后端 `Login` 会把输入 `ToLower` 后查 `GetUserByUsername`，而 `AdminCreateUser` 不改写大小写，所以放行大写会建出「无法登录」的账号；
+- 长度规则未变：前端 2–20（登录/注册）、2–50（管理员建号），与后端一致。
+
+**未改**
+
+- 后端仍未校验字符集：直接调 `POST /api/v1/system/admin/users/create` 或注册接口仍可写入非 `[a-z0-9]` 的用户名（本项目前端是唯一入口，故未加）。若要强约束，需在 `Register` / `AdminCreateUser` / `Login` 三处补同样的正则；
+- 已存在的用户名不回填、不迁移。
+
+**生效方式**：`docker compose build frontend && docker compose up -d frontend`。
+
+**回退**：删掉两处 `pattern` 规则、恢复原正则与文案。
+
+**风险**：低。注意线上若有历史用户名含大写 / 下划线 / 中文，登录页会在提交前拦截，需要先用改名能力纠正。

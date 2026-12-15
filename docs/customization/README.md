@@ -72,12 +72,13 @@ docs/customization/
 | ZS-28 | 修复 `zsource://` 实体链接 chip 不渲染；Compose 项目名固定为 `zsource` | `frontend/src/utils/weknoraEntityLinks.ts`、`docker-compose.yml` | 低（沙箱镜像需重建一次） | 已实施 |
 | ZS-29 | app 镜像内二进制 `WeKnora` → `ZSource` | `Makefile`（`PROD_BINARY_NAME`）、`docker/Dockerfile.app`、`docker/config/supervisord.conf`、`.gitignore` | 低（需重建 app 镜像） | 已实施 |
 | ZS-30 | 模型请求的 `User-Agent` 改为 `ZSource` | `internal/models/api/endpoint.go` | 低（需重建 app 镜像） | 已实施 |
+| ZS-31 | 用户名只允许小写字母和数字（登录 / 注册 / 管理员建号） | `Login.vue`、`CreateUserDialog.vue`、i18n ×2 | 低（需重建前端镜像） | 已实施 |
 
 ## 4.1 已确认的决策（2026-11-13）
 
 | 决策点 | 结论 |
 | --- | --- |
-| 实施范围 | 全部已实施（ZS-01 ~ ZS-30） |
+| 实施范围 | 全部已实施（ZS-01 ~ ZS-31） |
 | 账号体系 | 用户名 + 密码登录；注册与成员查找用手机号（复用 `users.email` 列，零 DDL） |
 | 模型厂商 | 厂商下拉只保留「自定义 (OpenAI 兼容接口)」，其余厂商不注册 |
 | 全员可见模型 | 系统管理员创建模型时可勾选「全员可见」（`is_builtin=true`）；编辑模型不改 `managed_by` |
