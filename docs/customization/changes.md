@@ -25,6 +25,7 @@
 | 2026-12-01 | ZS-29 | app 镜像内二进制 `WeKnora` → `ZSource`（`PROD_BINARY_NAME`），开发/Lite 产物名不变。 |
 | 2026-12-01 | ZS-30 | 模型请求的 `User-Agent` 由 `WeKnora` 改为 `ZSource`（网关侧看到的调用标识）。 |
 | 2026-12-01 | ZS-31 | 用户名只允许小写字母和数字：登录、注册、管理员创建用户三处表单统一校验。 |
+| 2026-12-15 | ZS-32 | 平台管理员可修改用户用户名与手机号（新增 `POST /system/admin/users/update` 与用户列表「编辑」弹窗）。 |
 ---
 
 ## ZS-01 品牌名称替换（UI 文案）
@@ -908,3 +909,44 @@
 **回退**：删掉两处 `pattern` 规则、恢复原正则与文案。
 
 **风险**：低。注意线上若有历史用户名含大写 / 下划线 / 中文，登录页会在提交前拦截，需要先用改名能力纠正。
+
+---
+
+## ZS-32 平台管理员修改用户用户名与手机号
+
+**目标**：系统设置 → 用户管理里可以纠正已创建账号的用户名与手机号（此前只能创建 / 重置密码 / 停用，建号打错字无法修正）。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `internal/application/repository/user.go` | 新增 `UpdateUserIdentity(ctx, id, username, email)`：只对 `username` / `email` / `updated_at` 做定向 `UPDATE`（不用全字段 `Save`，避免覆盖并发改过的 preferences / 密码哈希，也不触碰状态、角色、tenant）；`RowsAffected==0` 视为用户不存在（含软删） |
+| `internal/types/interfaces/user.go` | `UserService` 增加 `AdminUpdateUserIdentity`；`UserRepository` 增加 `UpdateUserIdentity` |
+| `internal/application/service/user.go` | 新增 `AdminUpdateUserIdentity` 与 `ErrInvalidUsername` / `ErrInvalidPhone`：空值保持原值；与当前值相同视为未改；只校验**发生变化**的字段——用户名 2-50 位 `^[a-z0-9]+$`（与 ZS-31 登录表单规则一致），手机号 11 位数字；唯一性先查重（排除自己），并发撞唯一键时用 `isUniqueViolation` 映射回 409 语义 |
+| `internal/handler/system.go` | 新增 `UpdateSystemUser`（`POST /api/v1/system/admin/users/update`）：`{user_id, username?, email?}`，校验后调用服务，写 `system.user_identity_updated` 审计（含 `old_username/old_email` 与 `target_*`），返回 `{message, user}`；错误映射 400 / 404 / 409 / 500 |
+| `internal/types/audit_log.go` | 新增审计动作 `AuditActionSystemUserIdentityUpdated = "system.user_identity_updated"` |
+| `internal/router/routes_auth_tenant.go` | `adminRoutes` 增加 `POST /users/update`（继承 `SystemAdmin()` 组守卫） |
+| `frontend/src/api/system/index.ts` | 新增 `updateSystemUserIdentity` 与请求类型 |
+| `frontend/src/views/system/EditUserIdentityDialog.vue` | 新增行内弹窗（复用 `systemAdminDialog.less` 样式）：预填当前用户名与手机号；只提交发生变化的字段；只校验改动过的字段，未改动的历史用户名不触发格式规则；无改动时禁用「保存」 |
+| `frontend/src/views/system/UserManagement.vue` | 操作列最前增加「编辑」按钮；新增 `editVisibleId` / `editBusy` 并纳入 `locked` 与其它弹窗/按钮的互斥禁列；操作列宽 170 → 240；保存成功后就地更新该行 `username` / `email` |
+| `frontend/src/i18n/{auditActionRegistry,auditActionLocaleDefaults}.ts`、`locales/{zh-CN,en-US}.ts` | 新增 `editUser.*` 文案（zh/en）与审计动作 `system.user_identity_updated` 的展示文案 |
+
+**行为**
+
+- 只改用户名：下次登录用新用户名；当前已登录会话不受影响（认证中间件按 user id 回库查用户，不依赖用户名），无需吊销令牌；
+- 只改手机号：注册 / 邀请 / 成员查找都是实时按 `users.email` 查询，立即生效；**发给旧手机号的待接受邀请会匹配不到而失效**（已确认可接受）；
+- 允许管理员编辑自己（改完下次登录用新用户名）；停用状态的账号也可以编辑（只是改身份标识）；
+- 唯一冲突返回 409（`user with this username already exists` / `user with this phone number already exists`）；
+- 历史审计记录不回填旧用户名/新用户名，新审计同时记录新旧值。
+
+**未改**
+
+- 未做「删除账号」能力（评估过，待确认删除策略：是否允许删空间 Owner、删除后手机号是否可复用）；
+- 未新增数据库迁移、未改表结构；`docs/docs.go` 的 swagger 未重新生成（接口带 `@Router` 注解，下次 `swag init` 会收录）；
+- 其它语言的 locale 文件不维护（只保留 zh-CN / en-US）。
+
+**生效方式**：`docker compose build app frontend && docker compose up -d app frontend`。
+
+**回退**：删掉新增的路由 / handler / service / repo 方法、弹窗组件与文案键即可，不影响既有数据。
+
+**风险**：低。并发下重复改名由唯一索引兜底并映射为 409；改名只影响下次登录的用户名输入。

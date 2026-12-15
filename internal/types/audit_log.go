@@ -142,6 +142,11 @@ const (
 	// marks a no-op hit on an already-existing identity.
 	// TenantID=0 (system-scope).
 	AuditActionSystemUserCreated   AuditAction = "system.user_created"
+	// AuditActionSystemUserIdentityUpdated fires when a SystemAdmin changes a
+	// user's username or phone number via POST /api/v1/system/admin/users/update.
+	// Details carry {old_username, old_email, target_username, target_email};
+	// TenantID=0 (system-scope).
+	AuditActionSystemUserIdentityUpdated AuditAction = "system.user_identity_updated"
 	AuditActionSystemAPIKeyCreated AuditAction = "system.api_key_created"
 	AuditActionSystemAPIKeyRevoked AuditAction = "system.api_key_revoked"
 

@@ -432,6 +432,27 @@ export async function createSystemUser(req: CreateSystemUserRequest): Promise<Cr
   return { ...response, created: response.$httpStatus === 201 }
 }
 
+export interface UpdateSystemUserIdentityRequest {
+  /** Target user id. */
+  user_id: string
+  /** Optional; omit or send "" to keep the current username. 2-50 lowercase letters/digits. */
+  username?: string
+  /** Optional; omit or send "" to keep the current phone number. 11 digits. */
+  email?: string
+}
+
+/**
+ * Change another user's username and/or phone number (SystemAdmin only).
+ * Existing sessions remain valid; the user signs in with the new username
+ * from the next login. Returns the updated user plus a status message.
+ */
+export async function updateSystemUserIdentity(
+  req: UpdateSystemUserIdentityRequest,
+): Promise<{ message: string; user: SystemAdminUser }> {
+  const response = await post('/api/v1/system/admin/users/update', req)
+  return response as unknown as { message: string; user: SystemAdminUser }
+}
+
 // ---- System Settings (P1) ----
 
 /**

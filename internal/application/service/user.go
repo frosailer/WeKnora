@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -47,6 +48,22 @@ var (
 	// of the requested identity (email or username) collides with an existing
 	// user, so a blind idempotent retry would return the wrong account.
 	ErrUserIdentityConflict = errors.New("email and username refer to conflicting existing identities")
+
+	// ErrInvalidUsername is returned when a username edit breaks the login
+	// contract: 2-50 lowercase letters/digits. The login form rejects any
+	// other character, so such an account could never sign in again.
+	ErrInvalidUsername = errors.New("username must be 2-50 lowercase letters or digits")
+
+	// ErrInvalidPhone is returned when a phone-number edit is not 11 digits.
+	ErrInvalidPhone = errors.New("phone number must be 11 digits")
+
+	// usernamePattern is the login-identifier contract. A stored username
+	// outside it (legacy or OIDC rows) is left alone while unchanged; only a
+	// new value has to match.
+	usernamePattern = regexp.MustCompile(`^[a-z0-9]+$`)
+	// phonePattern matches the 11-digit mainland phone number stored in the
+	// email column.
+	phonePattern = regexp.MustCompile(`^[0-9]{11}$`)
 
 	// ErrPasswordPolicy is returned when a newly chosen password does not
 	// meet the product's public 8-32 character, letter-and-number contract.
@@ -614,6 +631,86 @@ func (s *userService) GetUserByTenantID(ctx context.Context, tenantID uint64) (*
 func (s *userService) UpdateUser(ctx context.Context, user *types.User) error {
 	user.UpdatedAt = time.Now()
 	return s.userRepo.UpdateUser(ctx, user)
+}
+
+// AdminUpdateUserIdentity lets a SystemAdmin correct a user's login
+// identifiers (username and the phone number stored in the email column).
+//
+// An empty argument keeps the stored value, and a value equal to the stored
+// one is a no-op, so an admin editing only the phone number never trips the
+// username rules (a legacy row may hold a username the login form could not
+// type). Only changed identifiers are validated and uniqueness-checked;
+// status, role, password and preferences are left untouched. Sessions stay
+// valid because the auth middleware resolves the user by id on every request,
+// so the renamed account simply signs in with its new username next time.
+func (s *userService) AdminUpdateUserIdentity(
+	ctx context.Context, userID, username, email string,
+) (*types.User, error) {
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return nil, ErrUserNotFound
+	}
+	user, err := s.userRepo.GetUserByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil {
+		return nil, ErrUserNotFound
+	}
+
+	nextUsername := strings.ToLower(strings.TrimSpace(username))
+	if nextUsername == "" {
+		nextUsername = user.Username
+	}
+	nextEmail := strings.TrimSpace(email)
+	if nextEmail == "" {
+		nextEmail = user.Email
+	}
+
+	if nextUsername != user.Username {
+		if n := utf8.RuneCountInString(nextUsername); n < 2 || n > 50 || !usernamePattern.MatchString(nextUsername) {
+			return nil, ErrInvalidUsername
+		}
+		existing, lookupErr := s.userRepo.GetUserByUsername(ctx, nextUsername)
+		if lookupErr != nil && !errors.Is(lookupErr, apprepo.ErrUserNotFound) {
+			return nil, lookupErr
+		}
+		if existing != nil && existing.ID != user.ID {
+			return nil, ErrUserUsernameExists
+		}
+	}
+
+	if nextEmail != user.Email {
+		if !phonePattern.MatchString(nextEmail) {
+			return nil, ErrInvalidPhone
+		}
+		existing, lookupErr := s.userRepo.GetUserByEmail(ctx, nextEmail)
+		if lookupErr != nil && !errors.Is(lookupErr, apprepo.ErrUserNotFound) {
+			return nil, lookupErr
+		}
+		if existing != nil && existing.ID != user.ID {
+			return nil, ErrUserEmailExists
+		}
+	}
+
+	if nextUsername == user.Username && nextEmail == user.Email {
+		return user, nil
+	}
+
+	updated, err := s.userRepo.UpdateUserIdentity(ctx, user.ID, nextUsername, nextEmail)
+	if err != nil {
+		if isUniqueViolation(err) {
+			// Lost a race with another writer: report which identifier now
+			// belongs to a different account.
+			if existing, e := s.userRepo.GetUserByUsername(ctx, nextUsername); e == nil &&
+				existing != nil && existing.ID != user.ID {
+				return nil, ErrUserUsernameExists
+			}
+			return nil, ErrUserEmailExists
+		}
+		return nil, err
+	}
+	return updated, nil
 }
 
 // Account-status errors share repository identity for errors.Is at the HTTP boundary.

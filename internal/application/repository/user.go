@@ -141,6 +141,32 @@ func (r *userRepository) UpdateUser(ctx context.Context, user *types.User) error
 	return r.db.WithContext(ctx).Omit("is_active").Save(user).Error
 }
 
+// UpdateUserIdentity rewrites a user's login identifiers with one targeted
+// UPDATE. A full-row Save would write back stale preferences or a stale
+// password hash when the row changed concurrently, and it would also touch
+// columns this action must not own (status, role, tenant). Empty arguments
+// keep the stored value. RowsAffected==0 means the user is gone or
+// soft-deleted, which callers surface as ErrUserNotFound.
+func (r *userRepository) UpdateUserIdentity(
+	ctx context.Context, id, username, email string,
+) (*types.User, error) {
+	updates := map[string]any{"updated_at": time.Now()}
+	if username != "" {
+		updates["username"] = username
+	}
+	if email != "" {
+		updates["email"] = email
+	}
+	res := r.db.WithContext(ctx).Model(&types.User{}).Where("id = ?", id).Updates(updates)
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return nil, ErrUserNotFound
+	}
+	return r.GetUserByID(ctx, id)
+}
+
 // DeleteUser deletes a user
 func (r *userRepository) DeleteUser(ctx context.Context, id string) error {
 	return r.db.WithContext(ctx).Where("id = ?", id).Delete(&types.User{}).Error

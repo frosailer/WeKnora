@@ -36,6 +36,14 @@ type UserService interface {
 	GetUserByTenantID(ctx context.Context, tenantID uint64) (*types.User, error)
 	// UpdateUser updates user data without changing account status; use SetUserActive for that.
 	UpdateUser(ctx context.Context, user *types.User) error
+	// AdminUpdateUserIdentity changes a user's username and/or phone number
+	// on behalf of a SystemAdmin. Empty fields keep the stored value, values
+	// equal to the stored one are ignored, and only the changed identifiers
+	// are validated: username must be 2-50 lowercase letters/digits, phone
+	// 11 digits. A collision with another account fails with
+	// ErrUserUsernameExists / ErrUserEmailExists. Status, role, password and
+	// sessions are untouched; the next login uses the new username.
+	AdminUpdateUserIdentity(ctx context.Context, userID, username, email string) (*types.User, error)
 	// DeleteUser deletes a user
 	DeleteUser(ctx context.Context, id string) error
 	// ChangePassword changes user password
@@ -134,6 +142,10 @@ type UserRepository interface {
 	GetUserByTenantID(ctx context.Context, tenantID uint64) (*types.User, error)
 	// UpdateUser updates user data without changing account status; use SetUserActive for that.
 	UpdateUser(ctx context.Context, user *types.User) error
+	// UpdateUserIdentity rewrites username and/or email (empty keeps the
+	// current value) in one targeted UPDATE, leaving status, role,
+	// preferences and password untouched. Returns the re-read row.
+	UpdateUserIdentity(ctx context.Context, id, username, email string) (*types.User, error)
 	// SetUserActive atomically changes status and revokes sessions on disable,
 	// preserving at least one active system administrator.
 	SetUserActive(ctx context.Context, userID, actorID string, active bool) (*types.User, error)

@@ -4,7 +4,7 @@
       <div v-show="active">
         <CreateUserDialog v-model:visible="createVisible" :active="active" @created="fetchPage(0)" @announced="announce">
           <t-button variant="text" size="small" class="user-management__create"
-            :disabled="loading || busyId !== null || resetVisibleId !== null">
+            :disabled="loading || busyId !== null || resetVisibleId !== null || editVisibleId !== null || editBusy">
             <template #icon><t-icon name="add" size="16px" /></template>
             {{ t('system.globalSettings.createUser.action') }}
           </t-button>
@@ -65,11 +65,20 @@
           <template #created="{ row }"><span class="user-management__date">{{ formatDate(row.created_at) }}</span></template>
           <template #actions="{ row }">
             <div class="user-management__actions">
+              <EditUserIdentityDialog :visible="editVisibleId === row.id" :active="active" :user="row"
+                @update:visible="value => { editVisibleId = value ? row.id : null }"
+                @busy-change="editBusy = $event" @announced="announce" @updated="onIdentityUpdated">
+                <t-button variant="text" class="user-management__action"
+                  :disabled="loading || busyId !== null || editBusy || resetBusy || (editVisibleId !== null && editVisibleId !== row.id) || createVisible || resetVisibleId !== null"
+                  :title="t('system.globalSettings.editUser.action')" :aria-label="t('system.globalSettings.editUser.action')">
+                  {{ t('system.globalSettings.editUser.action') }}
+                </t-button>
+              </EditUserIdentityDialog>
               <ResetPasswordDialog :visible="resetVisibleId === row.id" :active="active" :email="row.email"
                 @update:visible="value => { resetVisibleId = value ? row.id : null }"
                 @busy-change="resetBusy = $event" @announced="announce">
                 <t-button variant="text" class="user-management__action"
-                  :disabled="loading || busyId !== null || resetBusy || (resetVisibleId !== null && resetVisibleId !== row.id) || createVisible || row.id === authStore.currentUserId || !row.is_active"
+                  :disabled="loading || busyId !== null || resetBusy || editBusy || (resetVisibleId !== null && resetVisibleId !== row.id) || editVisibleId !== null || createVisible || row.id === authStore.currentUserId || !row.is_active"
                   :title="t('system.globalSettings.userList.resetPassword')" :aria-label="t('system.globalSettings.userList.resetPassword')">
                   {{ t('system.globalSettings.userList.resetPassword') }}
                 </t-button>
@@ -114,6 +123,7 @@ import { MessagePlugin } from 'tdesign-vue-next'
 import { listAllUsers, setUserStatus, promoteUserToSystemAdmin, revokeSystemAdmin, type SystemAdminUser } from '@/api/system'
 import { useAuthStore } from '@/stores/auth'
 import CreateUserDialog from './CreateUserDialog.vue'
+import EditUserIdentityDialog from './EditUserIdentityDialog.vue'
 import ResetPasswordDialog from './ResetPasswordDialog.vue'
 
 const props = defineProps<{ active: boolean }>()
@@ -132,8 +142,10 @@ const pendingRole = ref<SystemAdminUser | null>(null)
 const statusVisibleId = ref<string | null>(null)
 const resetVisibleId = ref<string | null>(null)
 const resetBusy = ref(false)
+const editVisibleId = ref<string | null>(null)
+const editBusy = ref(false)
 const createVisible = ref(false)
-const locked = computed(() => busyId.value !== null || resetVisibleId.value !== null || createVisible.value)
+const locked = computed(() => busyId.value !== null || resetVisibleId.value !== null || editVisibleId.value !== null || createVisible.value || resetBusy.value || editBusy.value)
 const roleOptions = computed(() => [
   { value: 'user', label: t('system.globalSettings.userList.roleUser') },
   { value: 'admin', label: t('system.globalSettings.userList.roleAdmin') },
@@ -143,7 +155,7 @@ const columns = computed(() => [
   { colKey: 'role', title: t('system.globalSettings.userList.colRole'), width: 160 },
   { colKey: 'status', title: t('system.globalSettings.userList.colStatus'), width: 100 },
   { colKey: 'created', title: t('system.globalSettings.userList.colCreated'), width: 130 },
-  { colKey: 'actions', title: t('system.globalSettings.userList.colAction'), width: 170 },
+  { colKey: 'actions', title: t('system.globalSettings.userList.colAction'), width: 240 },
 ])
 const filteredUsers = computed(() => {
   const query = search.value.trim().toLowerCase()
@@ -158,7 +170,7 @@ function errorMessage(error: any, key: string): string {
 }
 function announce(message: string) { emit('announced', message) }
 async function fetchPage(nextOffset: number) {
-  if (loading.value || resetBusy.value) return
+  if (loading.value || resetBusy.value || editBusy.value) return
   loading.value = true
   loadError.value = ''
   pendingRole.value = null
@@ -183,6 +195,13 @@ async function changeStatus(row: SystemAdminUser) {
     announce(message)
   } catch (error) { MessagePlugin.error(errorMessage(error, 'system.globalSettings.userList.actionFailed')) }
   finally { busyId.value = null; statusVisibleId.value = null }
+}
+function onIdentityUpdated(updated: SystemAdminUser) {
+  const row = users.value.find(user => user.id === updated.id)
+  if (!row) return
+  row.username = updated.username
+  row.email = updated.email
+  row.updated_at = updated.updated_at
 }
 async function changeRole(row: SystemAdminUser) {
   if (busyId.value || row.id === authStore.currentUserId) return

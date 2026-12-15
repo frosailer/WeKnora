@@ -1731,6 +1731,89 @@ func (h *SystemHandler) ResetUserPassword(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "Password reset successfully"})
 }
 
+// UpdateSystemUserIdentityRequest is the payload for a SystemAdmin changing
+// another user's login identifiers. Both fields are optional: an empty value
+// keeps the stored one, which lets the UI submit only what it edited.
+type UpdateSystemUserIdentityRequest struct {
+	UserID   string `json:"user_id" binding:"required"`
+	Username string `json:"username"`
+	// Email carries the phone number (11 digits) in this deployment.
+	Email string `json:"email"`
+}
+
+// UpdateSystemUser godoc
+// @Summary      Change another user's username or phone number
+// @Description  Rewrite a user's login identifiers (SystemAdmin only). Empty
+// @Description  fields keep their current value. There is no self-guard: an
+// @Description  administrator may correct their own account and then signs in
+// @Description  with the new username. Existing sessions stay valid.
+// @Tags         System Admin
+// @Accept       json
+// @Produce      json
+// @Param        request body UpdateSystemUserIdentityRequest true "Identity update request"
+// @Success      200  {object}  map[string]interface{}  "User updated"
+// @Failure      400  {object}  map[string]interface{}  "Invalid username or phone number"
+// @Failure      403  {object}  map[string]interface{}  "Forbidden: not a system admin"
+// @Failure      404  {object}  map[string]interface{}  "User not found"
+// @Failure      409  {object}  map[string]interface{}  "Username or phone number already taken"
+// @Router       /system/admin/users/update [post]
+func (h *SystemHandler) UpdateSystemUser(c *gin.Context) {
+	ctx := logger.CloneContext(c.Request.Context())
+
+	var req UpdateSystemUserIdentityRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user update request"})
+		return
+	}
+	req.UserID = strings.TrimSpace(req.UserID)
+	req.Username = secutils.SanitizeForLog(strings.TrimSpace(req.Username))
+	req.Email = secutils.SanitizeForLog(strings.TrimSpace(req.Email))
+	if req.Username == "" && req.Email == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "username or email is required"})
+		return
+	}
+
+	// Snapshot the stored identifiers so the audit record can show what
+	// changed; the service re-reads the row before writing.
+	before, err := h.userSvc.GetUserByID(ctx, req.UserID)
+	if err != nil || before == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+		return
+	}
+
+	user, err := h.userSvc.AdminUpdateUserIdentity(ctx, req.UserID, req.Username, req.Email)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrUserNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+		case errors.Is(err, service.ErrUserUsernameExists),
+			errors.Is(err, service.ErrUserEmailExists):
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		case errors.Is(err, service.ErrInvalidUsername),
+			errors.Is(err, service.ErrInvalidPhone):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		default:
+			logger.Errorf(ctx, "Failed to update user identity for %s: %v", req.UserID, err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update user"})
+		}
+		return
+	}
+
+	if before.Username != user.Username || before.Email != user.Email {
+		logger.Infof(ctx, "System admin updated identity for user ID: %s", user.ID)
+		h.emitAdminAudit(ctx, types.AuditActionSystemUserIdentityUpdated, user, map[string]any{
+			"old_username":    before.Username,
+			"old_email":       before.Email,
+			"target_username": user.Username,
+			"target_email":    user.Email,
+		})
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"message": "User updated",
+		"user":    user.ToUserInfo(),
+	})
+}
+
 // CreateSystemUserResponse is the payload returned by
 // POST /api/v1/system/admin/users/create. GeneratedPassword is populated
 // exactly once, only when the server minted a random password (`password`
