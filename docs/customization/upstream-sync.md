@@ -6,8 +6,8 @@
 | --- | --- |
 | 上游仓库 | `https://github.com/Tencent/WeKnora`（remote `upstream`，已配置） |
 | 我们的仓库 | `origin`（团队 fork） |
-| 定制基线版本 | `VERSION` = `0.9.0` |
-| 基线提交 | `cbdcebabf`（2026-11-09，`fix(chat): recover citation previews after transient failures (#5065)`） |
+| 定制基线版本 | `VERSION` = `0.9.1` |
+| 基线提交 | `e09481552`（2026-12-15，`Merge pull request #6995 from NianJiuZst/codex/agent-tool-capabilities`，`upstream/main`） |
 
 > 每次跟随上游升级并完成回归后，更新本表与 `VERSION`。
 
@@ -55,7 +55,9 @@ git tag company-v$(cat VERSION)-1
 
 | 文件 | 冲突概率 | 策略 |
 | --- | --- | --- |
-| `frontend/src/i18n/locales/zh-CN.ts`、`en-US.ts` | **高**（几乎每个版本都改） | 取上游，脚本重放（ZS-01/ZS-08 文案） |
+| `frontend/src/i18n/locales/zh-CN.ts`、`en-US.ts` | **高**（几乎每个版本都改；0.9.1 起已拆分为 `locales/<locale>/*.ts`） | 取上游（barrel 文件整取；域文件为纯序列化产物），跑脚本重放 ZS-01 文案，再补回非品牌定制（邮箱→手机号、MCP/ZEngine、用户名提示等，清单见 `changes.md` 上游同步记录） |
+| `docs/docs.go` + `docs/swagger.json` | 中（0.9.1 起改为 `//go:embed swagger.json`） | `docs.go` 取上游，品牌替换同步到 `swagger.json` 并改 `defaultTitle/defaultDescription` |
+| `frontend/src/views/system/UserManagement.vue` | 中（搜索/分页逻辑常改） | 以上游为骨架，把「编辑」账号弹窗的 `editVisibleId` / `editBusy` 并入 `locked` / `rowActionBlocked` |
 | `frontend/src/assets/theme/theme.css` | 中 | 只改 `--td-brand-color-*` 段落；冲突时保留上游结构、替换该段 20 行 |
 | `frontend/src/assets/img/*.svg`（26 个） | 中 | 整文件使用我们的蓝色版本；若上游更新了图形，需在新图形上重做配色（旧版可 `git show <上游tag>:<path>` 对照） |
 | `frontend/src/views/settings/Settings.vue` | 中（导航项经常增删） | 冲突时以「删除 ollama/weknoracloud 两项」为准重新叠加 |

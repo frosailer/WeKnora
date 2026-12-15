@@ -26,6 +26,7 @@
 | 2026-12-01 | ZS-30 | 模型请求的 `User-Agent` 由 `WeKnora` 改为 `ZSource`（网关侧看到的调用标识）。 |
 | 2026-12-01 | ZS-31 | 用户名只允许小写字母和数字：登录、注册、管理员创建用户三处表单统一校验。 |
 | 2026-12-15 | ZS-32 | 平台管理员可修改用户用户名与手机号（新增 `POST /system/admin/users/update` 与用户列表「编辑」弹窗）。 |
+| 2026-12-15 | 上游同步 | 合并 `upstream/main`（`e09481552`，v0.9.1）进 `dev-rebs`：7 个文件冲突已解决并重放全部定制，详见「上游同步记录（v0.9.1）」。 |
 ---
 
 ## ZS-01 品牌名称替换（UI 文案）
@@ -950,3 +951,26 @@
 **回退**：删掉新增的路由 / handler / service / repo 方法、弹窗组件与文案键即可，不影响既有数据。
 
 **风险**：低。并发下重复改名由唯一索引兜底并映射为 409；改名只影响下次登录的用户名输入。
+
+---
+
+## 上游同步记录（v0.9.1，2026-12-15）
+
+合并 `main`（= `upstream/main` `e09481552`，`VERSION` 0.9.1）进 `dev-rebs`，保留 `dev-rebs` 上全部 ZS 定制。冲突 7 个文件，处理如下：
+
+| 文件 | 冲突原因 | 处理方式 |
+| --- | --- | --- |
+| `frontend/src/i18n/locales/{zh-CN,en-US}.ts` | 上游把语言文件拆成 `locales/<locale>/<domain>.ts` + barrel（`zh-CN.ts` 只剩 `...common` 等汇总） | 取上游结构；用 `frontend/src/i18n/localeSerialize.ts` 把全部定制文案重放回对应域文件（zh：43 条改写 + 35 条新增；en：46 条改写 + 35 条新增），删掉我们已移除的 `agentStream.tools.searchWeKnoraDocs` / `readWeKnoraDoc`；再对全部域文件重放 ZS-01 品牌替换 |
+| `frontend/src/views/system/UserManagement.vue` | 上游新增服务端搜索（`requestSeq` / `rowActionBlocked` / `hasPendingSearch`），我们新增「编辑」账号弹窗 | 保留上游搜索框架，把 `editVisibleId` / `editBusy` 并入 `locked` 与 `rowActionBlocked`；`fetchPage` 采用上游签名；「编辑」按钮与 `onIdentityUpdated` 保留 |
+| `internal/application/service/model.go` | 上游重构 `UpdateModel`（内置模型编辑显式清空 `managed_by`），定制（ZS-14）要求保留 | 采用上游结构，按 ZS-14 保留 `model.ManagedBy = existingModel.ManagedBy`；`DeleteModel` 的 YAML 保护不变 |
+| `docker-compose.yml` | 上游新增 `docreader-network`、`docreader-auth-init` 与 `docreader-auth` 卷 | 保留 `ZSource-network` + 上游 `docreader-network`（app 同时加入两条）；docreader / odl-hybrid 按上游只挂 `docreader-network`；`docreader-auth-init` 镜像改为 `jsnx/zsource-docreader`；容器名保持 `ZSource-*` |
+| `config/prompt_templates/agent_system_prompt.yaml` | ZS-12 中文化，上游给数据分析师模板新增两条规则 | 保留中文译文，补译上游新增的统计/核对条目 |
+| `docs/docs.go` + `docs/swagger.json` | 上游把内嵌模板改为 `//go:embed swagger.json` | 取上游 `docs.go` 结构；把原 `docs.go` 的 25 处定制替换同步到 `docs/swagger.json`，`defaultTitle/defaultDescription` 同步为 `ZSource API` / `智源知识库管理系统 API 文档` |
+
+其它说明：
+
+- `userList.searchPlaceholder` 上游已改为服务端筛选、去掉了「（当前页）」，定制值同步为「按用户名或手机号筛选」/ `Filter by username or phone`；
+- `docs/customization/tools/rebrand-i18n.mjs` 改为支持拆分后的目录结构（`locales/zh-CN/*.ts`、`locales/en-US/*.ts`），不再只认单文件；
+- 语义合并点：上游 `ListUsers` 新增 `q` 参数（按用户名/邮箱搜索），与前端定制搜索框架共存；`api/system/index.ts` 同时保留 `q` 与 `updateSystemUserIdentity`；
+- 校验：语言文件重放后 `rebrand-i18n.mjs --check` 通过（zh/en 各 8012 键、无可见 `WeKnora` 残留）；全部变更 Go 文件 `gofmt -e` 无语法错误；`docker compose config -q` 通过；`docker compose build frontend`（vite build）通过；
+- 未处理（上游新增、非本次合并范围）：新代码里出现若干 `console.error('[WeKnora] ...')` 等日志/标识符字符串，不影响界面；后续如需彻底去品牌再单独处理。

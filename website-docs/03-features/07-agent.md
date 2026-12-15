@@ -435,11 +435,11 @@ flowchart TD
 | `search_conversations` | `query`\*、`limit`（默认 5，上限 8） | 检索当前调用者的历史对话；范围由调用者身份决定，不接受范围参数 |
 | `wiki_search` | `query`\*（大小写不敏感的 POSIX 正则，如 `stardust\|skyvault`；不是合法正则的文本如 `C++` 按字面匹配）、`regex`（`false` 强制字面匹配，`true` 要求合法正则）、`knowledge_base_ids[]`（`bN`）、`limit`（每个 KB 默认 10，上限 50）；旧参数 `queries[]`、`knowledge_base_id` 仍接受 | 在 Wiki 页面（标题/slug/别名/摘要/内容）上搜索，返回带 `bN` 标记的页面 slug 与摘要；之前已返回过的页面仍列出，但省略摘要；作用域限定到文档或标签时先多取（`limit` 的 5 倍，最多 100）再按来源过滤，保留前 `limit` 条，全部被过滤时以 `filtered_out_of_scope` 说明 |
 | `wiki_read_page` | `slugs[]`\* | 按 slug 读取 Wiki 页面全文、元数据、出入链（链接附摘要，已见的省略）；知识库按 slug 自动路由；`index` slug 返回按类型分组的目录概览（每类 top 20） |
-| `wiki_write_page` | `slug`\*、`title`\*、`summary`\*、`content`\*、`page_type`\*、`aliases[]`、`source_refs[]` | 新建或整页覆盖 Wiki 页面；写入前规范化并校验 slug；自动处理出链 |
-| `wiki_replace_text` | `slug`\*、`old_text`\*、`new_text`\*、`source_refs[]` | 精确文本替换，适合小修订 |
-| `wiki_rename_page` | `slug`\*、`new_slug`\* | 重命名 slug 并级联更新所有引用它的页面链接 |
-| `wiki_delete_page` | `slug`\* | 删除页面并自动清理其他页面上的入链，防止死链 |
-| `wiki_flag_issue` | `slug`\*、`issue_type`\*（mixed_entities/contradictory_facts/out_of_date/other）、`description`\*、`suspected_knowledge_ids[]` | 标记页面事实错误/实体混淆等问题，记录 issue 供人工或自动维护 |
+| `wiki_write_page` | `slug`\*、`title`\*、`summary`\*、`content`\*、`page_type`\*、`aliases[]`、`source_refs[]`、`knowledge_base_id` | 新建或整页覆盖 Wiki 页面；写入前规范化并校验 slug；自动处理出链 |
+| `wiki_replace_text` | `slug`\*、`old_text`\*、`new_text`\*、`source_refs[]`、`knowledge_base_id` | 精确文本替换，适合小修订 |
+| `wiki_rename_page` | `slug`\*、`new_slug`\*、`knowledge_base_id` | 重命名 slug 并级联更新所有引用它的页面链接 |
+| `wiki_delete_page` | `slug`\*、`knowledge_base_id` | 删除页面并自动清理其他页面上的入链，防止死链 |
+| `wiki_flag_issue` | `slug`\*、`issue_type`\*（mixed_entities/contradictory_facts/out_of_date/other）、`description`\*、`suspected_knowledge_ids[]`、`knowledge_base_id` | 标记页面事实错误/实体混淆等问题，记录 issue 供人工或自动维护 |
 | `wiki_read_issue` | `issue_id` / `slug` | 查看某条 issue 详情或列出某页面的 pending issue |
 | `wiki_update_issue` | `issue_id`\*、`status`\*（resolved/ignored/pending） | 更新 issue 状态 |
 | `discover_mcp_tools` / `call_mcp_tool` | 发现：`mode`\*（`list_servers`/`list_tools`/`describe`/`search`）、`server_id`、`tool_name`、`query`、`cursor`、`limit`（1–50）、`refresh`；调用：`tool_ref`\*、`arguments`\* | 查询目录、读取完整定义并按需调用，见 [MCP 工具目录](08-mcp.md#mcp-tool-directory) |
@@ -491,7 +491,8 @@ var ToolCapabilityRequirements = map[string]ToolRequirement{
 能力枚举为 `vector` / `keyword` / `wiki` / `graph` / `faq`。由此派生：
 
 - `DeriveKBFilterForAgent(agentMode, allowedTools)`：Agent 编辑器/`@` 菜单里可选 KB 的过滤谓词；`quick-answer` 模式隐式要求 `vector|keyword`；
-- `KBSatisfiesToolRequirements`：后端最后防线——绕过前端的客户端也无法把不兼容 KB 塞给工具；
+- `KBSatisfiesToolRequirements` 判断单个知识库能否为所选工具提供能力。文档阅读工具仅在没有其他主要工具提出能力要求时参与候选库筛选。
+- `ToolRequirement.SatisfiedBy` 在注册时逐个检查工具。当前检索范围必须满足 `AllOf` 中的每一项，且在 `AnyOf` 非空时至少满足其中一项。
 - `ToolsConsumeFiles`：决定聊天输入框是否展示 `@file` 列表。
 
 **运行时启停逻辑**（`agent_service.go` 的 `registerTools`）：
@@ -499,7 +500,7 @@ var ToolCapabilityRequirements = map[string]ToolRequirement{
 1. 起点是 `config.AllowedTools`（用户可编辑的白名单，preset 只做初始填充），经 `EffectiveAllowedTools` 解析：未设置/null 回退 `DefaultAllowedTools()`，显式空数组不回退；旧工具名自动映射；共享智能体的只读调用、或作用域内没有可写 Wiki 库时，移除 Wiki 写工具（`wiki_write_page`、`wiki_replace_text`、`wiki_rename_page`、`wiki_delete_page`、`wiki_flag_issue`、`wiki_update_issue`）；
 2. 若本轮**没有任何知识检索 scope**（Pure Agent 模式），过滤掉全部 KB/Wiki/数据工具；若同时未开 Web 搜索，连 `todo_write` 也一并去掉；
 3. 按运行时开关注入：开启联网搜索时追加 `web_search` + `web_fetch`，记忆可用时追加 `search_memory`（白名单里写了也会先剔除）；
-4. **硬安全网**：扫描 `SearchTargets` 中各 KB 的真实能力——没有 wiki KB 就丢弃全部 wiki 工具；没有 vector/keyword KB 就丢弃 `search_knowledge`、`query_knowledge_graph`、`database_query`，此时若也没有 wiki KB 还会丢弃 `read_document`、`list_documents`；没有启用图谱的 KB 就丢弃 `query_knowledge_graph`（防止配置陈旧：先勾了 wiki 工具、后换成非 wiki KB）；
+4. 从本轮 `SearchTargets` 中成功解析的知识库汇总能力，按工具目录中的声明筛选工具。仅启用图谱的库可使用 `query_knowledge_graph`。`search_knowledge`、`database_query`、`data_analysis` 和 `data_schema` 需要向量或关键词索引。仅启用 Wiki 的库仍支持 `read_document` 和 `list_documents`。工具执行时仍须遵守具体的知识库、文档和标签范围。
 5. 去重后逐个实例化并注册；MCP 工具按 `MCPSelectionMode`（all/selected/none）另行注册；沙箱 shell/文件工具按会话能力注册（有 `shell_exec` 时不再注册 `list_sandbox_files`），`read_file` 再叠加技能、网页和会话附件数据源（附件读取不要求沙箱）；`local_browser` 与技能安装器的文件工具走各自的注册条件；旧技能工具名仅作兼容识别，不再注册。
 
 ### 记忆与上下文压缩 {#_4-记忆与上下文压缩}

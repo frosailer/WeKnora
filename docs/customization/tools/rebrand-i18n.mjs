@@ -5,6 +5,10 @@
  * 幂等：重复执行不会二次改写；支持 --check 只检查残留、不写文件。
  * 用途：上游升级后 i18n 文件会被覆盖，合并完直接跑一次即可重放改动。
  *
+ * 兼容两种目录布局：
+ *   - 拆分后（上游 0.9.x 起）：locales/zh-CN/*.ts、locales/en-US/*.ts
+ *   - 拆分前：locales/zh-CN.ts、locales/en-US.ts
+ *
  * 用法：
  *   node docs/customization/tools/rebrand-i18n.mjs           # 执行替换
  *   node docs/customization/tools/rebrand-i18n.mjs --check   # 只报告残留
@@ -21,7 +25,7 @@ const PROTECTED = ['X-WeKnora', 'Tencent/WeKnora', 'WeKnora_settings', 'WeKnora_
 
 /** 替换规则：顺序敏感，长的组合词必须先于裸词。 */
 const RULES = {
-  'zh-CN.ts': [
+  'zh-CN': [
     ['WeKnoraCloud', '智源云'],
     ['WeKnora Cloud', '智源云'],
     ['WeKnora 助手', '智源助手'],
@@ -32,7 +36,7 @@ const RULES = {
     ['WeKnora desktop template', '智源桌面模板'],
     ['WeKnora', '智源'],
   ],
-  'en-US.ts': [
+  'en-US': [
     ['WeKnoraCloud', 'ZSource Cloud'],
     ['WeKnora Cloud', 'ZSource Cloud'],
     ['WeKnora Assistant', 'ZSource Assistant'],
@@ -71,13 +75,13 @@ function unprotect(text, restore) {
   return out
 }
 
-function rebrand(file, text) {
-  const rules = RULES[file]
-  if (!rules) throw new Error(`no rules for ${file}`)
+function rebrand(locale, text) {
+  const rules = RULES[locale]
+  if (!rules) throw new Error(`no rules for ${locale}`)
   const { out, restore } = protect(text)
   let next = out
   for (const [from, to] of rules) next = next.split(from).join(to)
-  if (file.startsWith('zh')) {
+  if (locale.startsWith('zh')) {
     for (const [pattern, to] of ZH_TIDY) next = next.replace(pattern, to)
   }
   return unprotect(next, restore)
@@ -93,24 +97,39 @@ function residualLines(text) {
   return hits
 }
 
+/** 收集某个语言要处理的文件：优先拆分后的目录，退化到单文件。 */
+function targetFiles(locale) {
+  const dir = path.join(LOCALES, locale)
+  if (fs.existsSync(dir) && fs.statSync(dir).isDirectory()) {
+    return fs
+      .readdirSync(dir)
+      .filter((name) => name.endsWith('.ts'))
+      .sort()
+      .map((name) => path.join(dir, name))
+  }
+  const file = path.join(LOCALES, `${locale}.ts`)
+  return fs.existsSync(file) ? [file] : []
+}
+
 const checkOnly = process.argv.includes('--check')
 let changed = 0
 let residual = 0
 
-for (const file of Object.keys(RULES)) {
-  const target = path.join(LOCALES, file)
-  const before = fs.readFileSync(target, 'utf8')
-  const after = rebrand(file, before)
-  if (!checkOnly && after !== before) {
-    fs.writeFileSync(target, after, 'utf8')
-    changed += 1
-    console.log(`updated ${path.relative(process.cwd(), target)}`)
-  }
-  const hits = residualLines(after)
-  if (hits.length) {
-    residual += hits.length
-    console.log(`\n${file}: ${hits.length} residual "WeKnora"`)
-    console.log(hits.join('\n'))
+for (const locale of Object.keys(RULES)) {
+  for (const target of targetFiles(locale)) {
+    const before = fs.readFileSync(target, 'utf8')
+    const after = rebrand(locale, before)
+    if (!checkOnly && after !== before) {
+      fs.writeFileSync(target, after, 'utf8')
+      changed += 1
+      console.log(`updated ${path.relative(process.cwd(), target)}`)
+    }
+    const hits = residualLines(after)
+    if (hits.length) {
+      residual += hits.length
+      console.log(`\n${path.relative(process.cwd(), target)}: ${hits.length} residual "WeKnora"`)
+      console.log(hits.join('\n'))
+    }
   }
 }
 
