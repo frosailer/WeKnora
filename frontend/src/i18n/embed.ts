@@ -182,7 +182,7 @@ export function syncEmbedLocaleFromUrl(localeRef: LocaleRef): boolean {
   const fromUrl = readEmbedLocaleFromUrl()
   if (!fromUrl) return false
   void applyEmbedLocale(fromUrl, localeRef).catch((err) => {
-    console.warn('[WeKnora] Failed to apply URL embed locale:', err)
+    console.warn('[ZSource] Failed to apply URL embed locale:', err)
   })
   return true
 }

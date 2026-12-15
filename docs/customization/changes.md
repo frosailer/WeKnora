@@ -26,6 +26,7 @@
 | 2026-12-01 | ZS-30 | 模型请求的 `User-Agent` 由 `WeKnora` 改为 `ZSource`（网关侧看到的调用标识）。 |
 | 2026-12-01 | ZS-31 | 用户名只允许小写字母和数字：登录、注册、管理员创建用户三处表单统一校验。 |
 | 2026-12-15 | ZS-32 | 平台管理员可修改用户用户名与手机号（新增 `POST /system/admin/users/update` 与用户列表「编辑」弹窗）。 |
+| 2026-12-15 | ZS-33 | 修复审批卡片「内置操作」判断失效（前端比较值 `WeKnora` → `ZSource`，对齐 ZS-25 后端）；前端控制台日志前缀 `[WeKnora]` → `[ZSource]`。 |
 | 2026-12-15 | 上游同步 | 合并 `upstream/main`（`e09481552`，v0.9.1）进 `dev-rebs`：7 个文件冲突已解决并重放全部定制，详见「上游同步记录（v0.9.1）」。 |
 ---
 
@@ -973,4 +974,21 @@
 - `docs/customization/tools/rebrand-i18n.mjs` 改为支持拆分后的目录结构（`locales/zh-CN/*.ts`、`locales/en-US/*.ts`），不再只认单文件；
 - 语义合并点：上游 `ListUsers` 新增 `q` 参数（按用户名/邮箱搜索），与前端定制搜索框架共存；`api/system/index.ts` 同时保留 `q` 与 `updateSystemUserIdentity`；
 - 校验：语言文件重放后 `rebrand-i18n.mjs --check` 通过（zh/en 各 8012 键、无可见 `WeKnora` 残留）；全部变更 Go 文件 `gofmt -e` 无语法错误；`docker compose config -q` 通过；`docker compose build frontend`（vite build）通过；
-- 未处理（上游新增、非本次合并范围）：新代码里出现若干 `console.error('[WeKnora] ...')` 等日志/标识符字符串，不影响界面；后续如需彻底去品牌再单独处理。
+- 上游新增的 `console.error('[WeKnora] ...')` 日志前缀已按 ZS-33 统一为 `[ZSource]`；后端仍有少量 `"WeKnora"` 字符串字面量（`internal/mcp/client.go`、`oauth_manager.go` 客户端名，`im/feishu` 卡片标题，`web_search/keenable.go` 站点标题，`browserskill/authorization.go` 设备 `service_name`），未在本次处理，如需一并去品牌再单独评估（涉及外部 MCP OAuth 重新注册）。
+
+---
+
+## ZS-33 修复审批卡片内置操作判断；前端日志前缀去品牌
+
+**目标**：ZS-25 把后端 `operationApprovalService` 改为 `"ZSource"`，但前端审批卡片仍按 `'WeKnora'` 判断，导致内置操作（`run_operation`）在审批卡片里失去「操作」样式；同时把合并带入的 `[WeKnora]` 控制台日志前缀统一为 `[ZSource]`。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `frontend/src/views/chat/components/ToolApprovalCard.vue:186` | `props.serviceName === 'WeKnora'` → `'ZSource'`（对齐 `internal/agent/tools/operations.go:29` 的 `operationApprovalService`） |
+| `frontend/src/composables/preferenceStorage.ts`、`useEmbedBridge.ts`、`frontend/src/embed-main.ts`、`i18n/embed.ts`、`i18n/index.ts`、`main.ts`、`views/auth/Login.vue`、`views/settings/GeneralSettings.vue` | `[WeKnora]` → `[ZSource]`（仅 `console.warn` / `console.error` 前缀） |
+
+**回退**：两处都是字符串字面量，改回即可。
+
+**风险**：低（不影响逻辑分支与接口）。

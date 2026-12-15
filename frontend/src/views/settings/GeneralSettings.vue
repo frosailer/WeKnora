@@ -247,7 +247,7 @@ const handleLanguageChange = async () => {
     }
   } catch (err) {
     localLanguage.value = locale.value
-    console.error('[WeKnora] Failed to switch language:', err)
+    console.error('[ZSource] Failed to switch language:', err)
     MessagePlugin.error(t('common.failed'))
   }
 }
