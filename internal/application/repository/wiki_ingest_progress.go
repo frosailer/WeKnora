@@ -53,7 +53,7 @@ func orderedWikiClaims(claims []types.WikiProgressClaim) ([]types.WikiProgressCl
 
 // wikiProgressRowLock 在 PostgreSQL 上串行化提交；SQLite 依赖事务写锁及冲突时回滚。
 func wikiProgressRowLock(db *gorm.DB, strength string) *gorm.DB {
-	if dialect.IsPostgres(db) {
+	if dialect.IsPostgres(db) || dialect.IsMySQL(db) {
 		return db.Clauses(clause.Locking{Strength: strength})
 	}
 	return db

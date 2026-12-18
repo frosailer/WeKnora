@@ -31,6 +31,7 @@ import (
 	"go.uber.org/dig"
 	"google.golang.org/grpc"
 	"gorm.io/driver/postgres"
+	mysqlgorm "gorm.io/driver/mysql"
 	"gorm.io/gorm"
 
 	"github.com/Tencent/WeKnora/internal/agent/approval"
@@ -1105,6 +1106,38 @@ func initDatabase(cfg *config.Config) (*gorm.DB, error) {
 			os.Getenv("DB_NAME"),
 			sslMode,
 		)
+	case database.DialectMySQL:
+		// MySQL 8.0 / GoldenDB 6.1 (centralized, MySQL 8.0.2x compatible).
+		// Vector retrieval must come from an external engine (Milvus etc.):
+		// the SQL embeddings table is PostgreSQL/pgvector only.
+		gormDSN := database.BuildMySQLGORMDSN(
+			os.Getenv("DB_HOST"),
+			os.Getenv("DB_PORT"),
+			os.Getenv("DB_USER"),
+			os.Getenv("DB_PASSWORD"),
+			os.Getenv("DB_NAME"),
+		)
+		db, err = gorm.Open(mysqlgorm.Open(gormDSN), gormCfg)
+		if err != nil {
+			if db != nil {
+				_ = database.CloseDB(db)
+			}
+			return nil, err
+		}
+		logger.Infof(context.Background(), "Skip embedding: true")
+		migrateDSN = database.BuildMySQLMigrateURL(
+			os.Getenv("DB_USER"),
+			os.Getenv("DB_PASSWORD"),
+			os.Getenv("DB_HOST"),
+			os.Getenv("DB_PORT"),
+			os.Getenv("DB_NAME"),
+		)
+		logger.Infof(context.Background(), "DB Config: driver=mysql user=%s host=%s port=%s dbname=%s",
+			os.Getenv("DB_USER"),
+			os.Getenv("DB_HOST"),
+			os.Getenv("DB_PORT"),
+			os.Getenv("DB_NAME"),
+		)
 	case database.DialectSQLite:
 		dbPath := os.Getenv("DB_PATH")
 		if dbPath == "" {
@@ -1130,13 +1163,14 @@ func initDatabase(cfg *config.Config) (*gorm.DB, error) {
 	}
 
 	// Sanity check: dialect-specific code across repositories and services
-	// (e.g. database.IsPostgres / database.IsSQLite) matches the active
-	// GORM dialector name against "postgres" / "sqlite". A future driver
-	// swap with a different name would silently take the wrong branch.
-	if !database.IsPostgres(db) && !database.IsSQLite(db) {
+	// (e.g. database.IsPostgres / database.IsSQLite / database.IsMySQL)
+	// matches the active GORM dialector name against "postgres" / "sqlite" /
+	// "mysql". A future driver swap with a different name would silently take
+	// the wrong branch.
+	if !database.IsPostgres(db) && !database.IsSQLite(db) && !database.IsMySQL(db) {
 		_ = database.CloseDB(db)
 		return nil, fmt.Errorf(
-			"unsupported gorm dialector %q; expected postgres or sqlite "+
+			"unsupported gorm dialector %q; expected postgres, sqlite or mysql "+
 				"(see database.IsPostgres for impact)", database.DialectName(db))
 	}
 
@@ -1215,9 +1249,13 @@ func resolveStorageProviderPending(db *gorm.DB) {
 	}
 	storageType = strings.ToLower(storageType)
 
+	providerExpr := "storage_provider_config->>'provider'"
+	if database.IsMySQL(db) {
+		providerExpr = "JSON_UNQUOTE(JSON_EXTRACT(storage_provider_config, '$.provider'))"
+	}
 	result := db.Exec(
 		"UPDATE knowledge_bases SET storage_provider_config = ? WHERE "+
-			"storage_provider_config IS NOT NULL AND storage_provider_config->>'provider' = "+
+			"storage_provider_config IS NOT NULL AND "+providerExpr+" = "+
 			"'__pending_env__'",
 		fmt.Sprintf(`{"provider":"%s"}`, storageType),
 	)

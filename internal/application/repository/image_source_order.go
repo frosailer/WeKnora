@@ -12,12 +12,19 @@ func (d imageAssetDialect) sourceOrdinal(value, kind string, minimum int) string
 	if d.postgres {
 		number = "(CASE WHEN " + kind + " = 'number' THEN (" + value + ")::numeric END)"
 		integer = "TRUNC(" + number + ")"
+	} else if d.mysql {
+		number = "(CASE WHEN " + kind + " IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CAST(JSON_UNQUOTE(" + value + ") AS DECIMAL(30, 10)) END)"
+		integer = "TRUNCATE(" + number + ", 0)"
 	} else {
 		number = "(CASE WHEN " + kind + " IN ('integer', 'real') THEN " + value + " END)"
 		integer = "CAST(" + number + " AS INTEGER)"
 	}
-	return fmt.Sprintf("(CASE WHEN %s >= %d AND %s <= %d AND %s = %s THEN CAST(%s AS BIGINT) END)",
-		number, minimum, number, int64(types.ImageSourceMaxOrdinal), number, integer, number)
+	castType := "BIGINT"
+	if d.mysql {
+		castType = "SIGNED"
+	}
+	return fmt.Sprintf("(CASE WHEN %s >= %d AND %s <= %d AND %s = %s THEN CAST(%s AS %s) END)",
+		number, minimum, number, int64(types.ImageSourceMaxOrdinal), number, integer, number, castType)
 }
 
 // sourceAttrOrdinal 按顶层原子键读取保留属性，键名中的点不代表嵌套 JSON 路径。
@@ -26,6 +33,9 @@ func (d imageAssetDialect) sourceAttrOrdinal(name string, minimum int) string {
 		return d.sourceOrdinal("i.attrs->>'"+name+"'", "jsonb_typeof(i.attrs->'"+name+"')", minimum)
 	}
 	path := `'$."` + name + `"'`
+	if d.mysql {
+		return d.sourceOrdinal("JSON_EXTRACT(i.attrs, "+path+")", "JSON_TYPE(JSON_EXTRACT(i.attrs, "+path+"))", minimum)
+	}
 	return d.sourceOrdinal("json_extract(i.attrs, "+path+")", "json_type(i.attrs, "+path+")", minimum)
 }
 
@@ -39,6 +49,12 @@ func (d imageAssetDialect) sourcePage() string {
 			"THEN c.source_locators::jsonb ELSE '[]'::jsonb END) AS loc(value)"
 		page = d.sourceOrdinal("loc.value->>'page'", "jsonb_typeof(loc.value->'page')", 1)
 		pdf = "loc.value->>'type' = 'pdf'"
+	} else if d.mysql {
+		locators = "JSON_TABLE(CASE WHEN JSON_VALID(c.source_locators) AND JSON_TYPE(c.source_locators) = 'ARRAY' " +
+			"THEN c.source_locators ELSE JSON_ARRAY() END, '$[*]' COLUMNS (value JSON PATH '$')) AS loc"
+		object := "(CASE WHEN JSON_TYPE(loc.value) = 'OBJECT' THEN loc.value ELSE JSON_OBJECT() END)"
+		page = d.sourceOrdinal("JSON_EXTRACT("+object+", '$.page')", "JSON_TYPE(JSON_EXTRACT("+object+", '$.page'))", 1)
+		pdf = "JSON_UNQUOTE(JSON_EXTRACT("+object+", '$.type')) = 'pdf'"
 	} else {
 		locators = "json_each(CASE WHEN json_valid(c.source_locators) THEN " +
 			"CASE WHEN json_type(c.source_locators) = 'array' THEN " +

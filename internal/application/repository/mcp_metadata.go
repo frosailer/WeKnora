@@ -33,6 +33,9 @@ func metadataToolCountExpr(db *gorm.DB) string {
 	if dialect.IsPostgres(db) {
 		return "jsonb_array_length(tools)"
 	}
+	if dialect.IsMySQL(db) {
+		return "JSON_LENGTH(tools)"
+	}
 	return "json_array_length(tools)"
 }
 
@@ -54,8 +57,27 @@ func (r *mcpServiceRepository) ListMetadataSummaries(
 }
 
 func (r *mcpServiceRepository) SaveMetadata(ctx context.Context, snapshot *types.MCPMetadata) error {
+	columns := []clause.Column{{Name: "tenant_id"}, {Name: "service_id"}, {Name: "principal"}}
+	if dialect.IsMySQL(r.db) {
+		// MySQL's ON DUPLICATE KEY UPDATE has no WHERE clause, so GORM's
+		// OnConflict.Where is silently dropped there and an older, slower
+		// refresh would overwrite a newer one. Guard every column in the
+		// expression itself; VALUES(col) is the incoming row.
+		updates := make(map[string]interface{}, 7)
+		for _, col := range []string{
+			"config_fingerprint", "tools", "instructions", "server_name",
+			"server_version", "server_description", "synced_at",
+		} {
+			updates[col] = gorm.Expr(
+				"IF(VALUES(synced_at) >= mcp_metadata.synced_at, VALUES(" + col + "), " + col + ")")
+		}
+		return r.db.WithContext(ctx).Clauses(clause.OnConflict{
+			Columns:   columns,
+			DoUpdates: clause.Assignments(updates),
+		}).Create(snapshot).Error
+	}
 	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "service_id"}, {Name: "principal"}},
+		Columns: columns,
 		DoUpdates: clause.AssignmentColumns(
 			[]string{
 				"config_fingerprint",

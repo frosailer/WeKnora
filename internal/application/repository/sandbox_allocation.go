@@ -33,7 +33,7 @@ func NewSandboxAllocationRepository(db *gorm.DB) interfaces.SandboxAllocationRep
 
 // forUpdate adds a row lock on PostgreSQL. SQLite serializes writers already.
 func forUpdate(tx *gorm.DB) *gorm.DB {
-	if dialect.IsPostgres(tx) {
+	if dialect.IsPostgres(tx) || dialect.IsMySQL(tx) {
 		return tx.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
 	return tx

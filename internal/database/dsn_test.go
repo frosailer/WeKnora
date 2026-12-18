@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -320,5 +321,50 @@ func TestVerifyCATLSHandshakeParityBetweenPGXAndLibPQ(t *testing.T) {
 	}
 	if err := <-handshakeDone; err != nil {
 		t.Fatalf("server TLS handshake with lib/pq failed: %v", err)
+	}
+}
+
+func TestBuildMySQLGORMDSNSessionParams(t *testing.T) {
+	dsn := BuildMySQLGORMDSN("db.local", "3306", "user", "p@ss:word/1", "weknora")
+	cfg, err := mysql.ParseDSN(dsn)
+	if err != nil {
+		t.Fatalf("ParseDSN(%q): %v", dsn, err)
+	}
+	if cfg.Collation != "utf8mb4_bin" {
+		t.Fatalf("collation = %q, want utf8mb4_bin", cfg.Collation)
+	}
+	if !cfg.ParseTime || cfg.Loc != time.UTC {
+		t.Fatalf("parseTime=%v loc=%v, want true/UTC", cfg.ParseTime, cfg.Loc)
+	}
+	if cfg.Params["time_zone"] != "'+00:00'" {
+		t.Fatalf("time_zone param = %q, want quoted +00:00", cfg.Params["time_zone"])
+	}
+	if cfg.Params["autocommit"] != "1" {
+		t.Fatalf("autocommit param = %q, want 1", cfg.Params["autocommit"])
+	}
+	if cfg.Passwd != "p@ss:word/1" {
+		t.Fatalf("password not preserved through URL/DSN encoding: %q", cfg.Passwd)
+	}
+}
+
+func TestMySQLConfigFromMigrateURLSessionParams(t *testing.T) {
+	dsn := BuildMySQLMigrateURL("user", "p@ss:word/1", "db.local", "3306", "weknora")
+	cfg, connDSN, err := MySQLConfigFromMigrateURL(dsn)
+	if err != nil {
+		t.Fatalf("MySQLConfigFromMigrateURL: %v", err)
+	}
+	if !cfg.MultiStatements {
+		t.Fatal("migration DSN must enable multiStatements")
+	}
+	parsed, err := mysql.ParseDSN(connDSN)
+	if err != nil {
+		t.Fatalf("ParseDSN(%q): %v", connDSN, err)
+	}
+	if !parsed.MultiStatements || !parsed.ParseTime || parsed.Loc != time.UTC || parsed.Collation != "utf8mb4_bin" {
+		t.Fatalf("unexpected migration DSN flags: multi=%v parse=%v loc=%v collation=%q",
+			parsed.MultiStatements, parsed.ParseTime, parsed.Loc, parsed.Collation)
+	}
+	if parsed.Params["time_zone"] != "'+00:00'" || parsed.Params["autocommit"] != "1" {
+		t.Fatalf("migration session params = %v", parsed.Params)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"sort"
 
 	"github.com/Tencent/WeKnora/internal/application/attachment"
+	"github.com/Tencent/WeKnora/internal/database/dialect"
 	"github.com/Tencent/WeKnora/internal/types"
 	"gorm.io/gorm"
 )
@@ -127,6 +128,10 @@ func (r *attachmentDescriptionRepository) Put(ctx context.Context, id, key strin
 			Where("tenant_id = ? AND id = ?", r.tenantID, id)
 		if len(doc.Metadata) == 0 {
 			query = query.Where("metadata IS NULL")
+		} else if dialect.IsMySQL(r.db) {
+			// MySQL JSON columns compare by JSON value semantics; the stored
+			// text form has different whitespace than the Go-side bytes.
+			query = query.Where("metadata = CAST(? AS JSON)", string(doc.Metadata))
 		} else {
 			query = query.Where("CAST(metadata AS TEXT) = ?", string(doc.Metadata))
 		}

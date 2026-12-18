@@ -110,7 +110,7 @@ func (r *taskPendingOpsRepository) EnqueueBatchIfKnowledgeBaseActive(
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		query := tx.Model(&types.KnowledgeBase{}).Select("id").
 			Where("id = ? AND tenant_id = ?", ops[0].ScopeID, ops[0].TenantID)
-		if dialect.IsPostgres(tx) {
+		if dialect.IsPostgres(tx) || dialect.IsMySQL(tx) {
 			query = query.Clauses(clause.Locking{Strength: "SHARE"})
 		}
 		var kb types.KnowledgeBase
@@ -185,7 +185,7 @@ func (r *taskPendingOpsRepository) SeedKnowledgeFinalizingWithPendingOp(
 		query := tx.Model(&types.KnowledgeBase{}).
 			Select("id").
 			Where("id = ? AND tenant_id = ?", op.ScopeID, op.TenantID)
-		if dialect.IsPostgres(tx) {
+		if dialect.IsPostgres(tx) || dialect.IsMySQL(tx) {
 			query = query.Clauses(clause.Locking{Strength: "SHARE"})
 		}
 		var kb types.KnowledgeBase
@@ -330,7 +330,7 @@ func (r *taskPendingOpsRepository) claimBatch(
 		//    Keys with a fresh claim are excluded WHOLESALE so a late sibling
 		//    of an in-flight document never gets claimed on its own.
 		var keys []string
-		if dialect.IsPostgres(tx) {
+		if dialect.IsPostgres(tx) || dialect.IsMySQL(tx) {
 			// Lock the anchor (least-failed, earliest eligible) row of each
 			// key with SKIP LOCKED so concurrent claimers get disjoint KEY
 			// sets, then map the locked anchors back to their dedup_keys. The
@@ -489,7 +489,7 @@ func (r *taskPendingOpsRepository) drainUnclaimed(
 		query := lane().Select("id, dedup_key").
 			Where("op = ? AND (claimed_at IS NULL OR claimed_at < ?)", op, staleBefore).
 			Where("dedup_key NOT IN (?)", live).Order("id ASC")
-		if dialect.IsPostgres(tx) {
+		if dialect.IsPostgres(tx) || dialect.IsMySQL(tx) {
 			query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 		}
 		if err := query.Find(&rows).Error; err != nil {
@@ -558,11 +558,29 @@ func (r *taskPendingOpsRepository) DiscardUnclaimed(
 // A missing row returns (0, nil): the caller's ID may have been removed
 // by a concurrent DeleteByIDs (e.g. dead-letter path), which is benign.
 func (r *taskPendingOpsRepository) IncrFailCount(ctx context.Context, id int64) (int, error) {
+	if dialect.IsPostgres(r.db) {
+		var newCount int
+		err := r.db.WithContext(ctx).Raw(
+			`UPDATE task_pending_ops SET fail_count = fail_count + 1 WHERE id = ? RETURNING fail_count`,
+			id,
+		).Scan(&newCount).Error
+		if err != nil {
+			return 0, err
+		}
+		return newCount, nil
+	}
+	// MySQL/SQLite lack UPDATE ... RETURNING: bump and read in one transaction.
 	var newCount int
-	err := r.db.WithContext(ctx).Raw(
-		`UPDATE task_pending_ops SET fail_count = fail_count + 1 WHERE id = ? RETURNING fail_count`,
-		id,
-	).Scan(&newCount).Error
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Exec(`UPDATE task_pending_ops SET fail_count = fail_count + 1 WHERE id = ?`, id)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return nil
+		}
+		return tx.Raw(`SELECT fail_count FROM task_pending_ops WHERE id = ?`, id).Scan(&newCount).Error
+	})
 	if err != nil {
 		return 0, err
 	}

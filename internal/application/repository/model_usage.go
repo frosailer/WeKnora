@@ -62,6 +62,18 @@ func customAgentModelUsageBindings(agent *types.CustomAgent, modelID string) []t
 // scopeKnowledgeBasesByModelID filters knowledge_bases rows that reference
 // modelID in any model-binding field.
 func scopeKnowledgeBasesByModelID(db *gorm.DB, modelID string) *gorm.DB {
+	if dialect.IsMySQL(db) {
+		return db.Where(
+			"embedding_model_id = ? OR summary_model_id = ? OR "+
+				jsonTextExpr(db, "image_processing_config", "model_id")+" = ? OR "+
+				jsonTextExpr(db, "vlm_config", "model_id")+" = ? OR "+
+				jsonTextExpr(db, "asr_config", "model_id")+" = ? OR "+
+				jsonTextExpr(db, "wiki_config", "synthesis_model_id")+" = ? OR "+
+				jsonTextExpr(db, "auto_tag_config", "model_id")+" = ? OR "+
+				jsonTextExpr(db, "question_generation_config", "model_id")+" = ?",
+			modelID, modelID, modelID, modelID, modelID, modelID, modelID, modelID,
+		)
+	}
 	if dialect.IsPostgres(db) {
 		return db.Where(
 			"embedding_model_id = ? OR summary_model_id = ? OR "+
@@ -89,6 +101,17 @@ func scopeKnowledgeBasesByModelID(db *gorm.DB, modelID string) *gorm.DB {
 // scopeCustomAgentsByModelID filters custom_agents rows whose config JSON
 // references modelID in any model-binding field.
 func scopeCustomAgentsByModelID(db *gorm.DB, modelID string) *gorm.DB {
+	if dialect.IsMySQL(db) {
+		return db.Where(
+			jsonTextExpr(db, "config", "model_id")+" = ? OR "+
+				jsonTextExpr(db, "config", "rerank_model_id")+" = ? OR "+
+				jsonTextExpr(db, "config", "vlm_model_id")+" = ? OR "+
+				jsonTextExpr(db, "config", "asr_model_id")+" = ? OR "+
+				jsonTextExpr(db, "config", "query_understand_model_id")+" = ? OR "+
+				"JSON_UNQUOTE(JSON_EXTRACT(config, '$.question_suggestions.follow_ups.model_id')) = ?",
+			modelID, modelID, modelID, modelID, modelID, modelID,
+		)
+	}
 	if dialect.IsPostgres(db) {
 		return db.Where(
 			"config->>'model_id' = ? OR config->>'rerank_model_id' = ? OR "+
@@ -110,6 +133,9 @@ func scopeCustomAgentsByModelID(db *gorm.DB, modelID string) *gorm.DB {
 }
 
 func scopeCustomAgentsBySandboxConfigID(db *gorm.DB, configID string) *gorm.DB {
+	if dialect.IsMySQL(db) {
+		return db.Where(jsonTextExpr(db, "config", "sandbox_config_id")+" = ?", configID)
+	}
 	if dialect.IsPostgres(db) {
 		return db.Where("config->>'sandbox_config_id' = ?", configID)
 	}

@@ -193,7 +193,7 @@ func (s *vectorStoreService) DeleteStore(ctx context.Context, tenantID uint64, i
 		// 1. Lock the store row (PG row-level X-lock; skipped on SQLite).
 		var store types.VectorStore
 		q := tx.Where("id = ? AND tenant_id = ?", id, tenantID)
-		if dialect.IsPostgres(tx) {
+		if dialect.IsPostgres(tx) || dialect.IsMySQL(tx) {
 			q = q.Clauses(clause.Locking{Strength: "UPDATE"})
 		}
 		if err := q.First(&store).Error; err != nil {

@@ -118,6 +118,15 @@ func (r *temporaryDocumentRepository) expiredQuery(ctx context.Context, before t
 		return query.Where("(CAST(temporary_documents.tenant_id AS TEXT) || ':' || temporary_documents.id) NOT IN (?)",
 			referenced)
 	}
+	if dialect.IsMySQL(r.db) {
+		containsAttachment := "JSON_CONTAINS(m.attachments, JSON_OBJECT('id', temporary_documents.id))"
+		referenced := r.db.Table("messages m").Select("1").
+			Joins("JOIN sessions s ON s.id = m.session_id").
+			Where("m.role = 'user'").
+			Where("s.tenant_id = temporary_documents.tenant_id AND s.deleted_at IS NULL AND m.deleted_at IS NULL").
+			Where(containsAttachment)
+		return query.Where("NOT EXISTS (?)", referenced)
+	}
 	// PostgreSQL uses the partial GIN attachments index for this containment
 	// predicate; its live-user predicate must match the index predicate.
 	containsAttachment := "m.attachments @> jsonb_build_array(jsonb_build_object('id', temporary_documents.id))"

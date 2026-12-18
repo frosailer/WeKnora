@@ -35,11 +35,18 @@ func wikiRecoveryJSON(db *gorm.DB, field string) string {
 	if dialect.IsPostgres(db) {
 		return "(payload->>'" + field + "')"
 	}
+	if dialect.IsMySQL(db) {
+		return "JSON_UNQUOTE(JSON_EXTRACT(payload, '$." + field + "'))"
+	}
 	return "json_extract(payload, '$." + field + "')"
 }
 
 func wikiDocumentQuery(db *gorm.DB, tenantID uint64, kbID string) *gorm.DB {
-	attempt := "COALESCE(CAST(" + wikiRecoveryJSON(db, "attempt") + " AS INTEGER), 0)"
+	castType := "INTEGER"
+	if dialect.IsMySQL(db) {
+		castType = "SIGNED"
+	}
+	attempt := "COALESCE(CAST(" + wikiRecoveryJSON(db, "attempt") + " AS " + castType + "), 0)"
 	return db.Table("knowledges AS k").
 		Joins(`LEFT JOIN wiki_ingest_results AS w ON w.knowledge_id=k.id AND w.tenant_id=k.tenant_id
         AND w.knowledge_base_id=k.knowledge_base_id AND w.source_attempt >= COALESCE(

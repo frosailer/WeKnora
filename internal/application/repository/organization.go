@@ -101,6 +101,13 @@ func (r *organizationRepository) ListSearchable(ctx context.Context, query strin
 					"LOWER(CAST(id AS TEXT)) LIKE LOWER(?) ESCAPE ?",
 				pattern, likeEscapeChar, pattern, likeEscapeChar, pattern, likeEscapeChar,
 			)
+		} else if dialect.IsMySQL(r.db) {
+			q = q.Where(
+				"LOWER(name) LIKE LOWER(?) ESCAPE ? OR "+
+					"LOWER(description) LIKE LOWER(?) ESCAPE ? OR "+
+					"LOWER(CAST(id AS CHAR)) LIKE LOWER(?) ESCAPE ?",
+				pattern, likeEscapeChar, pattern, likeEscapeChar, pattern, likeEscapeChar,
+			)
 		} else {
 			q = q.Where(
 				"name ILIKE ? ESCAPE ? OR description ILIKE ? ESCAPE ? OR id::text ILIKE ? ESCAPE ?",

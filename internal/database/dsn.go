@@ -7,9 +7,108 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	mysqlDriver "github.com/go-sql-driver/mysql"
 )
 
 const defaultPostgresSSLMode = "disable"
+
+const defaultMySQLPort = "3306"
+
+// MySQL connection time zone: store and read DATETIME(6) as UTC, matching the
+// GORM NowFunc (time.Now().UTC()) used for every dialect.
+//
+// GoldenDB 6.1 defaults that the DSN pins so local MySQL 8.0 behaves the same:
+//   - collation utf8mb4_bin (GoldenDB default is case-sensitive)
+//   - parseTime=true + loc=UTC (no implicit Asia/Shanghai parsing)
+
+// BuildMySQLGORMDSN builds a go-sql-driver/mysql DSN for the GORM MySQL
+// dialector (MySQL 8.0 / GoldenDB 6.1).
+func BuildMySQLGORMDSN(host, port, user, password, dbName string) string {
+	cfg := mysqlDriver.NewConfig()
+	cfg.User = user
+	cfg.Passwd = password
+	cfg.Net = "tcp"
+	cfg.Addr = formatMySQLHostPort(host, port)
+	cfg.DBName = dbName
+	cfg.Collation = "utf8mb4_bin"
+	cfg.ParseTime = true
+	cfg.Loc = time.UTC
+	cfg.Timeout = 10 * time.Second
+	cfg.Params = mysqlSessionParams()
+	return cfg.FormatDSN()
+}
+
+// mysqlSessionParams pins connection state on every pooled connection:
+//   - time_zone='+00:00': DATETIME(6) columns are UTC; DB-side NOW()/
+//     CURRENT_TIMESTAMP defaults and triggers must match Go's loc=UTC, even
+//     when the server default time zone is Asia/Shanghai (GoldenDB 6.1).
+//   - autocommit=1: GoldenDB sessions may start with autocommit disabled.
+func mysqlSessionParams() map[string]string {
+	return map[string]string{
+		"time_zone":  "'+00:00'",
+		"autocommit": "1",
+	}
+}
+
+// BuildMySQLMigrateURL builds a mysql:// URL consumed by openMySQLMigrateDriver.
+// multiStatements is enabled for migrations only (never for runtime queries).
+func BuildMySQLMigrateURL(user, password, host, port, dbName string) string {
+	u := &url.URL{
+		Scheme: "mysql",
+		Host:   formatMySQLHostPort(host, port),
+		Path:   "/" + dbName,
+	}
+	if user != "" || password != "" {
+		u.User = url.UserPassword(user, password)
+	}
+	q := url.Values{}
+	q.Set("multiStatements", "true")
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+// MySQLConfigFromMigrateURL converts a mysql:// URL into a go-sql-driver
+// config and its DSN string.
+func MySQLConfigFromMigrateURL(dsn string) (*mysqlDriver.Config, string, error) {
+	u, err := url.Parse(dsn)
+	if err != nil || u.Scheme != "mysql" {
+		return nil, "", fmt.Errorf("invalid mysql migrate dsn")
+	}
+	cfg := mysqlDriver.NewConfig()
+	if u.User != nil {
+		cfg.User = u.User.Username()
+		if pw, ok := u.User.Password(); ok {
+			cfg.Passwd = pw
+		}
+	}
+	cfg.Net = "tcp"
+	cfg.Addr = formatMySQLHostPort(u.Hostname(), u.Port())
+	cfg.DBName = strings.TrimPrefix(u.Path, "/")
+	cfg.Collation = "utf8mb4_bin"
+	cfg.ParseTime = true
+	cfg.Loc = time.UTC
+	cfg.MultiStatements = true
+	cfg.Timeout = 10 * time.Second
+	cfg.Params = mysqlSessionParams()
+	// Preserve x-* migration options under mysql.Config? golang-migrate's mysql
+	// driver takes them via its own Config, not the DSN; nothing else to copy.
+	return cfg, cfg.FormatDSN(), nil
+}
+
+func formatMySQLHostPort(host, port string) string {
+	if port == "" {
+		port = defaultMySQLPort
+	}
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		return host + ":" + port
+	}
+	return net.JoinHostPort(host, port)
+}
 
 // validPostgresSSLModes is the intersection of modes supported by both GORM's
 // pgx/v5 driver and golang-migrate's lib/pq driver (lib/pq rejects allow and

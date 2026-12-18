@@ -453,7 +453,7 @@ func (r *knowledgeRepository) CheckKnowledgeExists(
 	switch params.Type {
 	case "file":
 		if params.DataSourceID != "" && params.ExternalID != "" {
-			query = query.Where("metadata->>'datasource_id' = ? AND metadata->>'external_id' = ?",
+			query = query.Where(jsonTextExpr(r.db, "metadata", "datasource_id")+" = ? AND "+jsonTextExpr(r.db, "metadata", "external_id")+" = ?",
 				params.DataSourceID, params.ExternalID)
 		}
 		// File content is only a duplicate within the same file type. This keeps
@@ -916,7 +916,7 @@ func (r *knowledgeRepository) FindByMetadataKey(
 	var knowledge types.Knowledge
 	err := r.db.WithContext(ctx).
 		Where("tenant_id = ? AND knowledge_base_id = ? AND deleted_at IS NULL", tenantID, kbID).
-		Where("metadata->>? = ?", key, value).
+		Where(jsonTextExpr(r.db, "metadata", strings.ReplaceAll(key, "'", "''")) + " = ?", value).
 		First(&knowledge).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -951,7 +951,7 @@ func (r *knowledgeRepository) FindByMetadataKeyPrefix(
 	// custom-planned with the actual value, so LIKE 'prefix%' still extracts the
 	// prefix and drives the index. The explicit ESCAPE '\' keeps backslash-escaped
 	// wildcards (e.g. \_) literal on both PostgreSQL and SQLite.
-	keyExpr := "metadata->>'" + strings.ReplaceAll(key, "'", "''") + "'"
+	keyExpr := jsonTextExpr(r.db, "metadata", strings.ReplaceAll(key, "'", "''"))
 	err := r.db.WithContext(ctx).
 		Where("tenant_id = ? AND knowledge_base_id = ? AND deleted_at IS NULL", tenantID, kbID).
 		Where(keyExpr+" LIKE ? ESCAPE ?", escaped+"%", `\`).
@@ -972,7 +972,7 @@ func (r *knowledgeRepository) FindByDataSourceExternalID(
 	var knowledge types.Knowledge
 	err := r.db.WithContext(ctx).
 		Where("tenant_id = ? AND knowledge_base_id = ? AND deleted_at IS NULL", tenantID, kbID).
-		Where("metadata->>'datasource_id' = ? AND metadata->>'external_id' = ?", dataSourceID, externalID).
+		Where(jsonTextExpr(r.db, "metadata", "datasource_id")+" = ? AND "+jsonTextExpr(r.db, "metadata", "external_id")+" = ?", dataSourceID, externalID).
 		First(&knowledge).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

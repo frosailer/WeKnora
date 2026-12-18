@@ -17,6 +17,10 @@ func (r *wikiPageRepository) wikiLinkArraySQL(column string) string {
 		return fmt.Sprintf("CASE WHEN %s IS NULL OR json_type(%s) = 'null' THEN '[]' ELSE %s END",
 			column, column, column)
 	}
+	if dialect.IsMySQL(r.db) {
+		return fmt.Sprintf("CASE WHEN %s IS NULL OR JSON_TYPE(%s) = 'NULL' THEN JSON_ARRAY() ELSE %s END",
+			column, column, column)
+	}
 	return fmt.Sprintf("COALESCE(NULLIF(%s::jsonb, 'null'::jsonb), '[]'::jsonb)", column)
 }
 
@@ -33,7 +37,10 @@ func (r *wikiPageRepository) AddInLink(
 	links := r.wikiLinkArraySQL("in_links")
 	query := r.wikiInLinkTarget(ctx, tenantID, kbID, targetSlug)
 	var value any
-	if dialect.IsSQLite(r.db) {
+	if dialect.IsMySQL(r.db) {
+		query = query.Where("NOT JSON_CONTAINS("+links+", JSON_QUOTE(?))", sourceSlug)
+		value = gorm.Expr("JSON_ARRAY_APPEND("+links+", '$', ?)", sourceSlug)
+	} else if dialect.IsSQLite(r.db) {
 		query = query.Where("NOT EXISTS (SELECT 1 FROM json_each("+links+") WHERE value = ?)", sourceSlug)
 		// StringArray.Scan 的 SQLite 存储约定是 []byte，JSON 函数结果须保持 BLOB 编码。
 		value = gorm.Expr("CAST(json_insert("+links+", '$[#]', ?) AS BLOB)", sourceSlug)
@@ -51,7 +58,12 @@ func (r *wikiPageRepository) RemoveInLink(
 	links := r.wikiLinkArraySQL("in_links")
 	query := r.wikiInLinkTarget(ctx, tenantID, kbID, targetSlug)
 	var value any
-	if dialect.IsSQLite(r.db) {
+	if dialect.IsMySQL(r.db) {
+		query = query.Where("JSON_CONTAINS("+links+", JSON_QUOTE(?))", sourceSlug)
+		value = gorm.Expr("COALESCE((SELECT JSON_ARRAYAGG(CAST(jt.v AS JSON)) FROM JSON_TABLE("+
+			links+", '$[*]' COLUMNS (ord FOR ORDINALITY, v JSON PATH '$')) AS jt "+
+			"WHERE JSON_UNQUOTE(jt.v) <> ?), JSON_ARRAY())", sourceSlug)
+	} else if dialect.IsSQLite(r.db) {
 		query = query.Where("EXISTS (SELECT 1 FROM json_each("+links+") WHERE value = ?)", sourceSlug)
 		value = gorm.Expr("CAST((SELECT json_group_array(value) FROM (SELECT value FROM json_each("+
 			links+") WHERE value <> ? ORDER BY CAST(key AS INTEGER))) AS BLOB)", sourceSlug)
@@ -86,7 +98,9 @@ func (r *wikiPageRepository) UpdateLinks(ctx context.Context, previous, page *ty
 			return fmt.Errorf("encode wiki link snapshot: %w", err)
 		}
 		column := r.wikiLinkArraySQL(snapshot.column)
-		if dialect.IsSQLite(r.db) {
+		if dialect.IsMySQL(r.db) {
+			query = query.Where(column+" = CAST(? AS JSON)", string(encoded))
+		} else if dialect.IsSQLite(r.db) {
 			query = query.Where("json("+column+") = json(?)", string(encoded))
 		} else {
 			query = query.Where(column+" = CAST(? AS jsonb)", string(encoded))

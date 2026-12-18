@@ -27,6 +27,7 @@
 | 2026-12-01 | ZS-31 | 用户名只允许小写字母和数字：登录、注册、管理员创建用户三处表单统一校验。 |
 | 2026-12-15 | ZS-32 | 平台管理员可修改用户用户名与手机号（新增 `POST /system/admin/users/update` 与用户列表「编辑」弹窗）。 |
 | 2026-12-15 | ZS-33 | 修复审批卡片「内置操作」判断失效（前端比较值 `WeKnora` → `ZSource`，对齐 ZS-25 后端）；前端控制台日志前缀 `[WeKnora]` → `[ZSource]`。 |
+| 2026-12-17 | ZS-34 | 数据库/向量库切换：新增 `DB_DRIVER=mysql` 接线与 MySQL 8.0 / GoldenDB 6.1 基线迁移及触发器（`migrations/mysql/`、`scripts/mysql/gen_mysql_baseline.py`）；仓储层 Postgres 方言全部改写为 MySQL 分支（Wiki/图库/任务队列/系统设置/审批 upsert 等）；向量库改用 Milvus（`RETRIEVE_DRIVER=milvus`）。本地 `mysql:8.0 + milvus` 已验证迁移、注册登录、知识库、Wiki、图库、上传入队等；限制见 `migrations/mysql/README.md`。 |
 | 2026-12-15 | 上游同步 | 合并 `upstream/main`（`e09481552`，v0.9.1）进 `dev-rebs`：7 个文件冲突已解决并重放全部定制，详见「上游同步记录（v0.9.1）」。 |
 ---
 
@@ -992,3 +993,50 @@
 **回退**：两处都是字符串字面量，改回即可。
 
 **风险**：低（不影响逻辑分支与接口）。
+
+---
+
+## ZS-34 主库切换 MySQL 8.0 / GoldenDB 6.1，向量库切换 Milvus
+
+**目标**：行内主库要求为 GoldenDB 6.1（集中式、MySQL 8.0.2x 兼容，默认 `utf8mb4_bin` / `lower_case_table_names=1`；本地用 `mysql:8.0` 模拟），向量库统一为 Milvus；Postgres/pgvector 不再作为主库与向量库。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `go.mod` / `go.sum` | 新增 `gorm.io/driver/mysql` |
+| `internal/database/dialect/dialect.go`、`internal/database/dialect.go` | 新增 `MySQL` / `IsMySQL` 方言判断 |
+| `internal/database/dsn.go` | `BuildMySQLGORMDSN` / `BuildMySQLMigrateURL`（`utf8mb4_bin`、`loc=UTC`、迁移 `multiStatements=true`） |
+| `internal/database/migration.go`、`migrations/embed.go` | golang-migrate MySQL 驱动、`GetMigrationVersion` 分支、`MySQLFS` |
+| `internal/container/container.go` | `DB_DRIVER=mysql` 分支（GORM MySQL、迁移 DSN、连接池）、dialector 断言放开、`resolveStorageProviderPending` MySQL JSON 取值 |
+| `migrations/mysql/000000_init.{up,down}.sql` | 由 PG `versioned` 最终 schema 转换的 MySQL 基线（87 表、索引、24 外键、CHECK；无 embeddings/向量列）；含初始数据与序列起点：`model_catalog_configs` 种子行（000111）、`tenants.id` AUTO_INCREMENT=10000（000000）、`chunks.seq_id`=100000000 / `knowledge_tags.seq_id`=10000000（000010） |
+| `migrations/mysql/000001_triggers.{up,down}.sql` | `chunks` → `chunk_images` 投影触发器 + `mcp_services.updated_at` 触发器（`wiki_source_attempt_fence` 未移植） |
+| `scripts/mysql/gen_mysql_baseline.py` | PG schema dump → MySQL 基线转换脚本（部分唯一索引→函数唯一索引、超长键前缀、GIN/pg_trgm/表达式索引跳过并告警） |
+| `internal/application/repository/sql_dialect.go` | JSON 取值、大小写不敏感 LIKE、逻辑随机排序方言辅助 |
+| `internal/application/repository/*`（20+ 文件） | `chunk.go`、`knowledge.go`、`model_usage.go`、`organization.go`、`session.go`、`user.go`、`mcp_metadata.go`、`wiki_recovery.go`、`wiki_page.go`、`wiki_page_links.go`、`image_source_order.go`、`chunk_image_assets.go`、`temporary_document.go`、`task_queue.go`、`knowledge_span_repo.go`、`mcp_tool_approval_repository.go`、`system_setting.go`、`attachment_descriptions.go`、`knowledge_publication.go`、`sandbox_allocation.go` 等：ILIKE→LOWER LIKE、JSON 函数/操作符、`RETURNING`、`TRUNC`、`CAST AS TEXT/INTEGER/BIGINT`、保留字 `key`、upsert `excluded.`→`VALUES()`、行锁/领取 SQL 等 |
+| `internal/application/service/document_progress.go`、`storagebackend.go`、`vectorstore.go` | 行锁与 SQL 的 MySQL 兼容分支 |
+| `migrations/mysql/README.md` | 基线生成方式、DBA 权限要求（触发器）、限制与本地验证记录 |
+
+**验证（本地 `mysql:8.0` 模拟 GoldenDB 默认 + `milvus:v2.6.11`）**
+
+- 空库应用自动迁移通过（含 000001 触发器）；应用 healthy；种子行 `model_catalog_configs` 存在、自增起点 10000/100000000/10000000 生效，首个注册租户 ID=10000 与 PG 一致，启动无 `model_catalog` record not found；与全新 PG 逐项核对表/列/可空性/主键/唯一性/外键/CHECK/种子/序列一致（仅主动移除向量列、跳过 11 个性能索引与 wiki fence 触发器）；
+- 注册/登录、知识库创建、模型/向量库列表（显示 `__env_milvus__`）、系统信息、系统设置读写均正常；
+- Wiki 创建/列表/详情/搜索/统计/lint/graph/index/rebuild-links、图库接口（默认排序与按 page 排序）均 200；
+- 文件上传 → 任务入队/执行/失败回写正常（未配置 embedding 模型，解析停在 `failed: model ID cannot be empty`，配好模型后需再回归分块→Milvus 写入→检索链路）。
+
+**二轮静态检查修复（MySQL 方言加固）**
+
+- `internal/database/dsn.go`：MySQL DSN（GORM 与迁移）下发会话 `time_zone='+00:00'`、`autocommit=1`；
+- `internal/application/repository/chunk_image_assets.go`、`internal/application/service/document_progress.go`：MySQL 的 LIKE `ESCAPE` 字面量改为双反斜杠；
+- `internal/application/repository/mcp_metadata.go`：MySQL 条件 upsert 用 `IF(VALUES(synced_at) >= mcp_metadata.synced_at, VALUES(col), col)` 代替被忽略的 `OnConflict.Where`；
+- `internal/application/repository/wiki_page.go`：`DeleteFolder` MySQL 分支用派生表规避 1093；
+- `internal/application/repository/chunk.go`、`tag.go`：插入后回读非主键自增 `seq_id`；
+- `internal/application/repository/knowledge_publication.go`：`StartImage` 增加 MySQL 事务分支替代 `RETURNING`；
+- `.gitattributes`：`go.mod`/`go.sum` 固定 LF，避免 Windows 下 Docker 构建许可证校验失败。
+
+**限制 / 回退**
+
+- 触发器迁移需执行账号可建触发器（binlog 开启时需 `log_bin_trust_function_creators=1` 或 SUPER）；否则只能手工执行 `000000` 且 `chunk_images` 画廊投影不自动维护；
+- 部分唯一索引语义用函数唯一索引保留，少数超长唯一键使用 191 前缀；GIN/pg_trgm/表达式索引跳过（仅性能影响）；
+- 上游每次新增 `migrations/versioned` 迁移或 PG 专有 SQL 时需同步回 MySQL（基线用脚本重新生成，方言分支手工补），详见 `migrations/mysql/README.md` 与 `upstream-sync.md`；
+- 未在真实 GoldenDB 6.1 实例验证；本地 `.env` 切换不入库（PG 配置备份在 `.env.pg-backup`），回退：恢复 `.env` 后 `docker compose up -d app`。

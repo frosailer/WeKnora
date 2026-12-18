@@ -137,6 +137,11 @@ func lockParseAttempt(tx *gorm.DB, id string) error {
 	if dialect.IsSQLite(tx) {
 		return tx.Exec("UPDATE knowledge_processing_spans SET attempt = attempt WHERE 1 = 0").Error
 	}
+	if dialect.IsMySQL(tx) {
+		// MySQL has no transaction-scoped advisory lock; lock the owning
+		// knowledge row instead to serialize attempt allocation/publication.
+		return tx.Exec("SELECT id FROM knowledges WHERE id = ? FOR UPDATE", id).Error
+	}
 	return tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(
         ? || 'knowledge_processing_spans'::regclass::oid::text || ':' || ?, 0))`,
 		wikiSourceAttemptFenceNamespace, id).Error

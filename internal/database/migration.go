@@ -17,11 +17,45 @@ import (
 	"github.com/Tencent/WeKnora/migrations"
 	"github.com/golang-migrate/migrate/v4"
 	migratedb "github.com/golang-migrate/migrate/v4/database"
+	mysqlmigrate "github.com/golang-migrate/migrate/v4/database/mysql"
 	postgresmigrate "github.com/golang-migrate/migrate/v4/database/postgres"
 	sqlite3migrate "github.com/golang-migrate/migrate/v4/database/sqlite3"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 )
+
+const mysqlMigrateScheme = "mysql://"
+
+func isMySQLMigrateDSN(dsn string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(dsn)), mysqlMigrateScheme)
+}
+
+// openMySQLMigrateDriver opens a MySQL (or GoldenDB 6.1) connection and wraps
+// it in golang-migrate's mysql driver. multiStatements is forced on because
+// baseline schema files contain many statements per file.
+func openMySQLMigrateDriver(dsn string) (migratedb.Driver, error) {
+	_, connDSN, err := MySQLConfigFromMigrateURL(dsn)
+	if err != nil {
+		return nil, err
+	}
+	sqlDB, err := sql.Open("mysql", connDSN)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open mysql db for migration: %w", err)
+	}
+	ctx := context.Background()
+	conn, err := sqlDB.Conn(ctx)
+	if err != nil {
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("failed to acquire mysql connection for migration: %w", err)
+	}
+	mx, err := mysqlmigrate.WithConnection(ctx, conn, &mysqlmigrate.Config{})
+	if err != nil {
+		_ = conn.Close()
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("failed to create mysql migrate driver: %w", err)
+	}
+	return &ownedMigrateDriver{Driver: mx, sqlDB: sqlDB}, nil
+}
 
 var (
 	migrationStateMu        sync.RWMutex
@@ -234,6 +268,7 @@ func openSQLiteMigrateDriver(dbPath string) (migratedb.Driver, *sql.DB, error) {
 
 func openMigrateInstance(dsn string, opts MigrationOptions) (*migrate.Migrate, *sql.DB, error) {
 	isSQLite := opts.SQLiteDBPath != "" || strings.HasPrefix(dsn, "sqlite3://")
+	isMySQL := !isSQLite && isMySQLMigrateDSN(dsn)
 
 	var (
 		dbDriver    migratedb.Driver
@@ -248,6 +283,9 @@ func openMigrateInstance(dsn string, opts MigrationOptions) (*migrate.Migrate, *
 		}
 		dbName = "sqlite3"
 		dbDriver, sqliteSQLDB, err = openSQLiteMigrateDriver(dbPath)
+	} else if isMySQL {
+		dbName = "mysql"
+		dbDriver, err = openMySQLMigrateDriver(dsn)
 	} else {
 		dbName = "postgres"
 		dbDriver, err = openPostgresMigrateDriver(dsn)
@@ -274,6 +312,9 @@ func openMigrateInstance(dsn string, opts MigrationOptions) (*migrate.Migrate, *
 	if isSQLite {
 		fsys = migrations.SQLiteFS
 		subdir = "sqlite"
+	} else if isMySQL {
+		fsys = migrations.MySQLFS
+		subdir = "mysql"
 	}
 	srcDriver, err := iofs.New(fsys, subdir)
 	if err != nil {
@@ -480,7 +521,7 @@ func recoverFromDirtyState(ctx context.Context, m *migrate.Migrate, dirtyVersion
 }
 
 // GetMigrationVersion returns the current migration version for the configured
-// DB_DRIVER ("postgres" or "sqlite").
+// DB_DRIVER ("postgres", "sqlite" or "mysql").
 func GetMigrationVersion() (uint, bool, error) {
 	driver := strings.ToLower(strings.TrimSpace(os.Getenv("DB_DRIVER")))
 	switch driver {
@@ -492,6 +533,15 @@ func GetMigrationVersion() (uint, bool, error) {
 		return GetMigrationVersionWithOptions("sqlite3://"+dbPath, MigrationOptions{
 			SQLiteDBPath: dbPath,
 		})
+	case DialectMySQL:
+		dbURL := BuildMySQLMigrateURL(
+			os.Getenv("DB_USER"),
+			os.Getenv("DB_PASSWORD"),
+			os.Getenv("DB_HOST"),
+			os.Getenv("DB_PORT"),
+			os.Getenv("DB_NAME"),
+		)
+		return GetMigrationVersionWithOptions(dbURL, MigrationOptions{})
 	case "", DialectPostgres:
 		sslMode, err := ResolvePostgresSSLMode()
 		if err != nil {

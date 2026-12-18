@@ -100,16 +100,27 @@ func (s *DocumentProgressService) jsonText(column, key string) string {
 	if dialect.IsSQLite(s.db) {
 		return "json_extract(" + column + ",'$." + key + "')"
 	}
+	if dialect.IsMySQL(s.db) {
+		return "JSON_UNQUOTE(JSON_EXTRACT(" + column + ", '$." + key + "'))"
+	}
 	return column + "->>'" + key + "'"
+}
+
+// castText rewrites SQLite/PG CAST(... AS TEXT) for MySQL (CAST AS CHAR).
+func (s *DocumentProgressService) castText(sql string) string {
+	if dialect.IsMySQL(s.db) {
+		return strings.ReplaceAll(sql, " AS TEXT)", " AS CHAR)")
+	}
+	return sql
 }
 
 func (s *DocumentProgressService) pendingSQL() string {
 	attempt := s.jsonText("p.payload", "attempt")
-	return `p.task_type='wiki:ingest' AND p.scope='knowledge_base' AND p.op='ingest'
+	return s.castText(`p.task_type='wiki:ingest' AND p.scope='knowledge_base' AND p.op='ingest'
 		AND p.tenant_id=k.tenant_id AND p.scope_id=k.knowledge_base_id AND p.dedup_key=k.id
 		AND ` + s.jsonText("p.payload", "knowledge_id") + `=k.id
 		AND ` + s.jsonText("p.payload", "op") + `='ingest'
-		AND (COALESCE(CAST(` + attempt + ` AS TEXT),'0') IN ('0',CAST(` + documentAttemptSQL + ` AS TEXT)))`
+		AND (COALESCE(CAST(` + attempt + ` AS TEXT),'0') IN ('0',CAST(` + documentAttemptSQL + ` AS TEXT)))`)
 }
 
 func documentFailureSQL() string {
@@ -120,7 +131,7 @@ func documentFailureSQL() string {
 
 func (s *DocumentProgressService) currentWikiFailureSQL() string {
 	attempt := s.jsonText("d.payload", "attempt")
-	return documentFailureSQL() + ` AND d.task_type='wiki:ingest' AND (
+	return s.castText(documentFailureSQL() + ` AND d.task_type='wiki:ingest' AND (
 		COALESCE(CAST(` + attempt + ` AS TEXT),'0')=CAST(` + documentAttemptSQL + ` AS TEXT)
 		OR (COALESCE(CAST(` + attempt + ` AS TEXT),'0')='0' AND (
 			` + documentAttemptSQL + `=0
@@ -128,7 +139,7 @@ func (s *DocumentProgressService) currentWikiFailureSQL() string {
 				WHERE sa.knowledge_id=k.id AND sa.attempt=` + documentAttemptSQL + `
 				AND sa.started_at IS NOT NULL AND sa.started_at>d.failed_at)
 		))
-	)`
+	)`)
 }
 
 func (s *DocumentProgressService) wikiAutoGenerateSQL() string {
@@ -143,7 +154,7 @@ func (s *DocumentProgressService) wikiAutoGenerateSQL() string {
 		autoGen = "COALESCE(CAST(" + s.jsonText("kb.wiki_config", "auto_generate") +
 			" AS TEXT), 'true') NOT IN ('false','0')"
 	}
-	return "(" + enabled + " AND " + autoGen + ")"
+	return s.castText("(" + enabled + " AND " + autoGen + ")")
 }
 
 func escapeLikePattern(s string) string {
@@ -172,9 +183,15 @@ func (s *DocumentProgressService) query(ctx context.Context, f DocumentProgressF
 	}
 	if search := strings.ToLower(strings.TrimSpace(f.Search)); search != "" {
 		pattern := "%" + escapeLikePattern(search) + "%"
+		// MySQL rejects the single-backslash ESCAPE literal under the default
+		// sql_mode (NO_BACKSLASH_ESCAPES off); its literal needs two backslashes.
+		escape := `ESCAPE '\'`
+		if dialect.IsMySQL(s.db) {
+			escape = `ESCAPE '\\'`
+		}
 		q = q.Where(
-			`LOWER(k.title) LIKE ? ESCAPE '\' OR LOWER(k.file_name) LIKE ? ESCAPE '\' `+
-				`OR LOWER(kb.name) LIKE ? ESCAPE '\'`,
+			`LOWER(k.title) LIKE ? `+escape+` OR LOWER(k.file_name) LIKE ? `+escape+` `+
+				`OR LOWER(kb.name) LIKE ? `+escape,
 			pattern, pattern, pattern)
 	}
 	switch f.Status {

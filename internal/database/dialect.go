@@ -10,6 +10,8 @@ const (
 	DialectPostgres = dialect.Postgres
 	// DialectSQLite is the GORM dialector name for SQLite.
 	DialectSQLite = dialect.SQLite
+	// DialectMySQL is the GORM dialector name for MySQL-compatible databases.
+	DialectMySQL = dialect.MySQL
 )
 
 // DialectName returns the active GORM dialector name ("postgres", "sqlite", ...),
@@ -26,4 +28,9 @@ func IsPostgres(db *gorm.DB) bool {
 // IsSQLite reports whether db uses the SQLite GORM dialector.
 func IsSQLite(db *gorm.DB) bool {
 	return dialect.IsSQLite(db)
+}
+
+// IsMySQL reports whether db uses the MySQL-compatible GORM dialector.
+func IsMySQL(db *gorm.DB) bool {
+	return dialect.IsMySQL(db)
 }

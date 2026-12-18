@@ -75,12 +75,13 @@ docs/customization/
 | ZS-31 | 用户名只允许小写字母和数字（登录 / 注册 / 管理员建号） | `Login.vue`、`CreateUserDialog.vue`、i18n ×2 | 低（需重建前端镜像） | 已实施 |
 | ZS-32 | 平台管理员可修改用户用户名与手机号 | 后端 `user` repo/service/interfaces、`handler/system.go`、`types/audit_log.go`、`router/routes_auth_tenant.go`；前端 `EditUserIdentityDialog.vue`、`UserManagement.vue`、`api/system`、i18n/审计 | 低 | 已实施 |
 | ZS-33 | 修复审批卡片内置操作判断；前端日志前缀去品牌 | `ToolApprovalCard.vue`、前端 console 日志前缀（8 个文件） | 低 | 已实施 |
+| ZS-34 | 主库切换 MySQL 8.0 / GoldenDB 6.1（`DB_DRIVER=mysql`，含种子数据/序列起点对齐 PG），向量库切换 Milvus | `internal/database/{dialect,dsn,migration}.go`、`internal/database/dialect/dialect.go`、`internal/container/container.go`、`migrations/mysql/`、`scripts/mysql/gen_mysql_baseline.py`、`internal/application/repository/*`（20+ 文件）、`internal/application/service/{document_progress,storagebackend,vectorstore}.go` | 中-高（上游新增 versioned 迁移与 PG 方言 SQL 需同步补 MySQL 基线/分支；PG/SQLite 分支保留） | 已实施 |
 
 ## 4.1 已确认的决策（2026-11-13）
 
 | 决策点 | 结论 |
 | --- | --- |
-| 实施范围 | 全部已实施（ZS-01 ~ ZS-33） |
+| 实施范围 | 全部已实施（ZS-01 ~ ZS-34） |
 | 账号体系 | 用户名 + 密码登录；注册与成员查找用手机号（复用 `users.email` 列，零 DDL） |
 | 模型厂商 | 厂商下拉只保留「自定义 (OpenAI 兼容接口)」，其余厂商不注册 |
 | 全员可见模型 | 系统管理员创建模型时可勾选「全员可见」（`is_builtin=true`）；编辑模型不改 `managed_by` |
@@ -89,6 +90,7 @@ docs/customization/
 | 工具箱「浏览器连接」 | 只隐藏入口（含聊天里指向它的两处跳转），保留 `BrowserConnectionSettings.vue` 与 `stores/browserConnection.ts`（对应 ZS-10） |
 | 后端文案（ZS-12） | 提示词全量中文化；品牌词改「智源 / ZSource」；研发主体表述改为「产品研发部」 |
 | 验证方式 | 不做镜像构建，只做代码级自检（文件解析、品牌词残留扫描、差异复核） |
+| 数据库 / 向量库（ZS-34） | 主库按行内要求改 MySQL 兼容：GoldenDB 6.1 集中式（MySQL 8.0.2x 兼容，默认 `utf8mb4_bin`、`lower_case_table_names=1`），本地用 `mysql:8.0` 模拟验证；向量库改 Milvus（`RETRIEVE_DRIVER=milvus`，代码已有实现）；Postgres/pgvector 不再作为主库与向量库 |
 
 > 后续任务请沿用上面「无历史数据」的前提，不要再为兼容旧数据做额外分支。
 
@@ -182,6 +184,18 @@ docs/customization/
 - `internal/handler/system.go`、`internal/router/routes_auth_tenant.go`（`GET/PUT /system/admin/tenants/:id/storage-quota`，SystemAdmin + 审计）
 - `frontend/src/views/system/SystemSettings.vue`、`frontend/src/api/system/index.ts`（「空间」tab 的 ID 查询 + GB/MB 保存）
 
+**数据库与向量库（ZS-34）**
+
+- `migrations/mysql/000000_init.{up,down}.sql`、`000001_triggers.{up,down}.sql`、`README.md`（MySQL/GoldenDB 基线 schema、`chunk_images`/`mcp_services` 触发器、生成方式与限制）
+- `migrations/embed.go`（`MySQLFS`）
+- `scripts/mysql/gen_mysql_baseline.py`（从 PG 最终 schema 的 `pg_dump` 生成 MySQL 基线）
+- `internal/database/dialect/dialect.go`、`internal/database/dialect.go`、`internal/database/dsn.go`、`internal/database/migration.go`（`MySQL`/`IsMySQL`、MySQL DSN 与会话参数、golang-migrate MySQL 驱动与版本查询）
+- `internal/container/container.go`（`DB_DRIVER=mysql` 分支、dialector 断言、`resolveStorageProviderPending` MySQL 取值）
+- `internal/application/repository/sql_dialect.go`（JSON 取值、大小写不敏感 LIKE、随机排序辅助）
+- 仓储层方言改写：`chunk.go`、`knowledge.go`、`model_usage.go`、`organization.go`、`session.go`、`user.go`、`mcp_metadata.go`、`wiki_recovery.go`、`wiki_page.go`、`wiki_page_links.go`、`image_source_order.go`、`chunk_image_assets.go`、`temporary_document.go`、`task_queue.go`、`knowledge_span_repo.go`、`mcp_tool_approval_repository.go`、`system_setting.go`、`attachment_descriptions.go`、`knowledge_publication.go`、`sandbox_allocation.go`
+- `internal/application/service/document_progress.go`、`storagebackend.go`、`vectorstore.go`（锁与 SQL 兼容）
+- `go.mod` / `go.sum`（`gorm.io/driver/mysql`）
+
 **解析引擎与沙箱（ZS-15）**
 
 - `frontend/src/config/parserEngines.ts`（云解析引擎隐藏清单与过滤函数）
@@ -191,7 +205,7 @@ docs/customization/
 
 ## 5.1 改动面评估
 
-仓库已合并上游 `main-rebs`，`git diff` 的基数不再等于初始定制基线，因此不再给出累计文件数；**以变更总表（ZS-01 ~ ZS-27）列出的文件为准**。逻辑改动集中在 6 处入口裁剪（纯删除，不新增分支）和 1 条深色模式 logo 反色规则；其余全部是字符串 / 颜色 / 资源替换。
+仓库已合并上游 `main-rebs`，`git diff` 的基数不再等于初始定制基线，因此不再给出累计文件数；**以变更总表（ZS-01 ~ ZS-34）列出的文件为准**。逻辑改动集中在 6 处入口裁剪（纯删除，不新增分支）和 1 条深色模式 logo 反色规则；其余全部是字符串 / 颜色 / 资源替换。
 
 | 类别 | 文件 | 是否必需 | 上游冲突面 | 可再压缩吗 |
 | --- | --- | --- | --- | --- |
@@ -212,8 +226,9 @@ docs/customization/
 | 模型管理界面 | `ModelSettings.vue`、`ModelEditorDialog.vue`、`api/model/index.ts` | 必需（明确需求） | 中 | 不能 |
 | 全局模型服务端 | `internal/handler/model.go`、`internal/handler/dto/model.go`、`internal/application/service/model.go` | 必需（明确需求） | 中 | 不能 |
 | 账号体系 | `internal/types/user.go`、`service/user.go`、`handler/{auth,tenant_member,tenant_invitation,auth_register_by_invite,system}.go`、`types/organization.go`、`Login.vue`、`api/auth`、3 个管理弹窗、i18n ×2 | 必需（明确需求） | 中（认证协议） | 不能 |
+| 数据库方言（MySQL/GoldenDB） | `internal/database/*`、`internal/container/container.go`、`internal/application/repository/*`（20+ 文件）、`internal/application/service/{document_progress,storagebackend,vectorstore}.go`、`migrations/mysql/`、`scripts/mysql/gen_mysql_baseline.py` | 必需（行内要求 MySQL/GoldenDB 主库 + Milvus） | 中-高（上游迁移与 PG SQL 会持续新增） | 不能（不改无法在 MySQL 上运行） |
 
-**结论**：除入口裁剪和深色模式 logo 规则外，其余改动都是需求直接对应的最小编辑；接口层面只有 ZS-22 新增 1 个管理接口（`/system/admin/tenants/:id/storage-quota`），未改数据结构、ID 与存储键。资源文件占 27 个，属一次性替换；升级时按 `upstream-sync.md` 的冲突热区表处理，需求层面的完整清单见 `requirements.md`。
+**结论**：除入口裁剪和深色模式 logo 规则外，其余改动都是需求直接对应的最小编辑；接口层面只有 ZS-22 新增 1 个管理接口（`/system/admin/tenants/:id/storage-quota`），未改 HTTP 数据结构、ID 与存储键；ZS-34 新增 `DB_DRIVER=mysql` 驱动的表结构与方言分支（HTTP 接口不变）。资源文件占 27 个，属一次性替换；升级时按 `upstream-sync.md` 的冲突热区表处理，需求层面的完整清单见 `requirements.md`。
 
 ## 6. 构建与验收
 
@@ -265,3 +280,5 @@ go build ./...
 - [ ] 模型回答「你是谁」时称「智源」，不出现 WeKnora / Tencent；提示词为中文
 - [ ] 内置助手显示为「智源助手」
 - [ ] `docs/customization/changes.md` 中对应条目状态改为「已实施」
+- [ ] （ZS-34）`DB_DRIVER=mysql` 时应用健康启动，迁移到最新版本；`GET /api/v1/vector-stores` 返回 `__env_milvus__`（Milvus）
+- [ ] （ZS-34）MySQL 下注册/登录、知识库创建、系统设置、Wiki 页面/搜索/链接、图库列表、上传入队正常；限制见 `migrations/mysql/README.md`

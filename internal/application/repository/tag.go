@@ -21,7 +21,20 @@ func NewKnowledgeTagRepository(db *gorm.DB) interfaces.KnowledgeTagRepository {
 
 // Create creates a new knowledge tag
 func (r *knowledgeTagRepository) Create(ctx context.Context, tag *types.KnowledgeTag) error {
-	return r.db.WithContext(ctx).Create(tag).Error
+	if err := r.db.WithContext(ctx).Create(tag).Error; err != nil {
+		return err
+	}
+	if tag.SeqID == 0 && isMySQL(r.db) {
+		// SeqID is a non-primary AUTO_INCREMENT column; MySQL does not backfill
+		// it from LastInsertId, so reload it (FK callers/API return seq_id).
+		var seqID int64
+		if err := r.db.WithContext(ctx).Table("knowledge_tags").
+			Select("seq_id").Where("id = ?", tag.ID).Scan(&seqID).Error; err != nil {
+			return err
+		}
+		tag.SeqID = seqID
+	}
+	return nil
 }
 
 // Update updates a knowledge tag

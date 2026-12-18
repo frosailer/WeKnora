@@ -283,7 +283,7 @@ func lockSystemAdmins(tx *gorm.DB) ([]types.User, error) {
 }
 
 func lockUserRows(tx *gorm.DB) *gorm.DB {
-	if dialect.IsPostgres(tx) {
+	if dialect.IsPostgres(tx) || dialect.IsMySQL(tx) {
 		return tx.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
 	return tx

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/database/dialect"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/google/uuid"
@@ -134,10 +135,16 @@ func (r *MCPToolApprovalRepository) UpsertPolicy(
 		observed = *patch.ObservedRisk
 		// Compare in the statement itself: a concurrent lower observation
 		// read before this one landed must not overwrite it.
+		pending := "excluded.observed_risk"
+		if dialect.IsMySQL(r.db) {
+			// GORM emits ON DUPLICATE KEY UPDATE on MySQL where the incoming
+			// row is exposed as VALUES(col), not the excluded pseudo-table.
+			pending = "VALUES(observed_risk)"
+		}
 		updates["observed_risk"] = gorm.Expr(
-			"CASE WHEN " + riskRankSQL("excluded.observed_risk") + " > " +
+			"CASE WHEN " + riskRankSQL(pending) + " > " +
 				riskRankSQL("mcp_tool_approvals.observed_risk") +
-				" THEN excluded.observed_risk ELSE mcp_tool_approvals.observed_risk END")
+				" THEN " + pending + " ELSE mcp_tool_approvals.observed_risk END")
 	}
 
 	row := map[string]interface{}{

@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -91,8 +92,55 @@ func (r *chunkRepository) CreateChunks(ctx context.Context, chunks []*types.Chun
 		}
 
 		// SeqID=0 is skipped by GORM automatically (autoIncrement tag).
-		return tx.Table("chunks").Select("*").CreateInBatches(rows, createChunksBatchSize).Error
+		if err := tx.Table("chunks").Select("*").CreateInBatches(rows, createChunksBatchSize).Error; err != nil {
+			return err
+		}
+		if dialect.IsMySQL(tx) {
+			// MySQL returns LastInsertId only for a primary-key auto-increment;
+			// SeqID is a secondary AUTO_INCREMENT column, so reload it by id
+			// inside the same transaction (GORM Postgres gets it via RETURNING).
+			return backfillChunkSeqIDs(tx, chunks)
+		}
+		return nil
 	})
+}
+
+// backfillChunkSeqIDs reloads seq_id for freshly inserted chunks on MySQL.
+func backfillChunkSeqIDs(tx *gorm.DB, chunks []*types.Chunk) error {
+	ids := make([]string, 0, len(chunks))
+	for _, chunk := range chunks {
+		if chunk != nil && chunk.ID != "" {
+			ids = append(ids, chunk.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	type seqRow struct {
+		ID    string `gorm:"column:id"`
+		SeqID int64  `gorm:"column:seq_id"`
+	}
+	got := make(map[string]int64, len(ids))
+	for start := 0; start < len(ids); start += 500 {
+		end := min(start+500, len(ids))
+		var rows []seqRow
+		if err := tx.Table("chunks").Select("id, seq_id").
+			Where("id IN ?", ids[start:end]).Scan(&rows).Error; err != nil {
+			return fmt.Errorf("reload chunk seq_ids: %w", err)
+		}
+		for _, row := range rows {
+			got[row.ID] = row.SeqID
+		}
+	}
+	for _, chunk := range chunks {
+		if chunk == nil {
+			continue
+		}
+		if seqID, ok := got[chunk.ID]; ok {
+			chunk.SeqID = seqID
+		}
+	}
+	return nil
 }
 
 // GetChunkByID retrieves a chunk by its ID and tenant ID
@@ -279,12 +327,15 @@ func (r *chunkRepository) ListPagedChunksByKnowledgeID(
 			// FAQ type: search based on searchField
 			// Use PostgreSQL JSONB operators or SQLite JSON functions.
 			isPostgres := dialect.IsPostgres(db)
+			isMySQL := dialect.IsMySQL(db)
 
 			switch searchField {
 			case "standard_question":
 				// Search only in standard_question field of metadata
 				if isPostgres {
 					db = db.Where("metadata->>'standard_question' ILIKE ? ESCAPE ?", like, likeEscapeChar)
+				} else if isMySQL {
+					db = db.Where("LOWER(JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.standard_question'))) LIKE LOWER(?) ESCAPE ?", like, likeEscapeChar)
 				} else {
 					db = db.Where("metadata->>'$.standard_question' LIKE ? ESCAPE ?", like, likeEscapeChar)
 				}
@@ -292,6 +343,8 @@ func (r *chunkRepository) ListPagedChunksByKnowledgeID(
 				// Search in similar_questions array of metadata
 				if isPostgres {
 					db = db.Where("(metadata->'similar_questions')::text ILIKE ? ESCAPE ?", like, likeEscapeChar)
+				} else if isMySQL {
+					db = db.Where("LOWER(CAST(JSON_EXTRACT(metadata, '$.similar_questions') AS CHAR)) LIKE LOWER(?) ESCAPE ?", like, likeEscapeChar)
 				} else {
 					db = db.Where("JSON_EXTRACT(metadata, '$.similar_questions') LIKE ? ESCAPE ?",
 						like, likeEscapeChar)
@@ -300,6 +353,8 @@ func (r *chunkRepository) ListPagedChunksByKnowledgeID(
 				// Search in answers array of metadata
 				if isPostgres {
 					db = db.Where("(metadata->'answers')::text ILIKE ? ESCAPE ?", like, likeEscapeChar)
+				} else if isMySQL {
+					db = db.Where("LOWER(CAST(JSON_EXTRACT(metadata, '$.answers') AS CHAR)) LIKE LOWER(?) ESCAPE ?", like, likeEscapeChar)
 				} else {
 					db = db.Where("JSON_EXTRACT(metadata, '$.answers') LIKE ? ESCAPE ?", like, likeEscapeChar)
 				}
@@ -307,6 +362,9 @@ func (r *chunkRepository) ListPagedChunksByKnowledgeID(
 				// Search in all fields (content and metadata)
 				if isPostgres {
 					db = db.Where("(content ILIKE ? ESCAPE ? OR metadata::text ILIKE ? ESCAPE ?)",
+						like, likeEscapeChar, like, likeEscapeChar)
+				} else if isMySQL {
+					db = db.Where("(LOWER(content) LIKE LOWER(?) ESCAPE ? OR LOWER(CAST(metadata AS CHAR)) LIKE LOWER(?) ESCAPE ?)",
 						like, likeEscapeChar, like, likeEscapeChar)
 				} else {
 					db = db.Where("(content LIKE ? ESCAPE ? OR CAST(metadata AS TEXT) LIKE ? ESCAPE ?)",
@@ -983,6 +1041,12 @@ func (r *chunkRepository) FindFAQChunkWithDuplicateQuestion(
 				"COALESCE(metadata->'similar_questions', '[]'::jsonb)) elem "+
 				"WHERE elem.value IN ?))",
 			questions, questions)
+	} else if dialect.IsMySQL(r.db) {
+		refs, _ := json.Marshal(questions)
+		db = db.Where(
+			"(JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.standard_question')) IN ? OR "+
+				"JSON_OVERLAPS(COALESCE(JSON_EXTRACT(metadata, '$.similar_questions'), CAST('[]' AS JSON)), CAST(? AS JSON)))",
+			questions, string(refs))
 	} else {
 		db = db.Where(
 			"(json_extract(metadata, '$.standard_question') IN ? OR EXISTS ("+
@@ -1412,7 +1476,7 @@ func (r *chunkRepository) ListRecommendedFAQChunks(
 	query = query.Where("("+strings.Join(scopeClauses, " OR ")+")", scopeArgs...)
 
 	if err := query.
-		Order("RANDOM()").
+		Order(randomOrder(r.db)).
 		Limit(limit).
 		Find(&chunks).Error; err != nil {
 		return nil, err
@@ -1460,6 +1524,14 @@ func (r *chunkRepository) ListRecentDocumentChunksWithQuestions(
 					"jsonb_array_length(COALESCE(metadata->'generated_questions', '[]'::jsonb)) > 0",
 			).
 			Order("RANDOM()").
+			Limit(limit).
+			Find(&chunks).Error; err != nil {
+			return nil, err
+		}
+	} else if dialect.IsMySQL(r.db) {
+		if err := baseQuery.
+			Where("metadata IS NOT NULL AND JSON_LENGTH(JSON_EXTRACT(metadata, '$.generated_questions')) > 0").
+			Order("RAND()").
 			Limit(limit).
 			Find(&chunks).Error; err != nil {
 			return nil, err

@@ -41,6 +41,9 @@ func (r *wikiPageRepository) wikiCategoryRankOrder() string {
 	if dialect.IsSQLite(r.db) {
 		return "CASE WHEN COALESCE(json_array_length(category_path), 0) > 0 THEN 0 ELSE 1 END ASC"
 	}
+	if dialect.IsMySQL(r.db) {
+		return "CASE WHEN COALESCE(JSON_LENGTH(category_path), 0) > 0 THEN 0 ELSE 1 END ASC"
+	}
 	return "CASE WHEN COALESCE(jsonb_array_length(category_path), 0) > 0 THEN 0 ELSE 1 END ASC"
 }
 
@@ -83,6 +86,9 @@ func (r *wikiPageRepository) applyWikiPageListOrder(query *gorm.DB, sortBy, sort
 func (r *wikiPageRepository) wikiEmptyInLinksPredicate() string {
 	if dialect.IsSQLite(r.db) {
 		return "(in_links IS NULL OR json_array_length(in_links) = 0)"
+	}
+	if dialect.IsMySQL(r.db) {
+		return "(in_links IS NULL OR JSON_TYPE(in_links) = 'NULL' OR JSON_LENGTH(in_links) = 0)"
 	}
 	// in_links is a json column (gorm:"type:json") and PostgreSQL defines no
 	// equality operator for json — only for jsonb. Comparing the column against
@@ -559,12 +565,16 @@ func (r *wikiPageRepository) List(ctx context.Context, req *types.WikiPageListRe
 		// SQLite. Splitting terms preserves PostgreSQL's prior multi-word
 		// cross-field plainto_tsquery matching while restoring Chinese
 		// substring search that 'simple' tsvector could not segment.
+		aliasesText := "CAST(aliases AS TEXT)"
+		if dialect.IsMySQL(r.db) {
+			aliasesText = "CAST(aliases AS CHAR)"
+		}
 		for _, term := range terms {
 			pattern := "%" + escapeLikeKeyword(term) + "%"
 			query = query.Where(
 				"(LOWER(title) LIKE LOWER(?) ESCAPE ? OR "+
 					"LOWER(content) LIKE LOWER(?) ESCAPE ? OR "+
-					"LOWER(CAST(aliases AS TEXT)) LIKE LOWER(?) ESCAPE ?)",
+					"LOWER("+aliasesText+") LIKE LOWER(?) ESCAPE ?)",
 				pattern, likeEscapeChar, pattern, likeEscapeChar, pattern, likeEscapeChar,
 			)
 		}
@@ -593,6 +603,10 @@ func (r *wikiPageRepository) List(ctx context.Context, req *types.WikiPageListRe
 				// a BLOB never compares equal to a TEXT bind, so compare the
 				// text form instead.
 				query = query.Where("CAST(category_path AS TEXT) = ?", string(encoded))
+			case dialect.MySQL:
+				// JSON columns compare by JSON value semantics; whitespace in
+				// the stored array does not matter.
+				query = query.Where("category_path = CAST(? AS JSON)", string(encoded))
 			default:
 				query = query.Where("category_path = ?", string(encoded))
 			}
@@ -741,6 +755,31 @@ func (r *wikiPageRepository) wikiSourceRefsMatchPredicate(kids []string) (string
 		predicate := "EXISTS (SELECT 1 FROM json_each(" + sqliteSourceRefsArrayExpr + ") AS ref " +
 			"WHERE ref.type = 'text' AND (" + sqliteSourceRefKIDExpr + ") IN ?)"
 		return predicate, []interface{}{unique}, nil
+	}
+
+	if dialect.IsMySQL(r.db) {
+		clauses := make([]string, 0, len(unique)*2)
+		args := make([]interface{}, 0, len(unique)*3)
+		for _, kid := range unique {
+			needle, err := json.Marshal([]string{kid})
+			if err != nil {
+				return "", nil, fmt.Errorf("marshal source ref needle: %w", err)
+			}
+			clauses = append(clauses, "JSON_CONTAINS(source_refs, CAST(? AS JSON))")
+			args = append(args, string(needle))
+
+			prefix, err := json.Marshal(kid + "|")
+			if err != nil {
+				return "", nil, fmt.Errorf("marshal source ref prefix: %w", err)
+			}
+			prefixStr := string(prefix)
+			if len(prefixStr) >= 2 && prefixStr[len(prefixStr)-1] == '"' {
+				prefixStr = prefixStr[:len(prefixStr)-1]
+			}
+			clauses = append(clauses, "CAST(source_refs AS CHAR) LIKE ? ESCAPE ?")
+			args = append(args, "%"+escapeLikePattern(prefixStr)+"%", likeEscapeChar)
+		}
+		return "(" + strings.Join(clauses, " OR ") + ")", args, nil
 	}
 
 	clauses := make([]string, 0, len(unique)*2)
@@ -986,7 +1025,30 @@ func (r *wikiPageRepository) DeleteFolder(ctx context.Context, kbID string, id s
 	// Keep the emptiness test in the same SQL statement as the soft delete.
 	// A page move or child-folder create can race the service's earlier checks;
 	// a check-then-delete sequence would otherwise leave a dangling folder_id.
-	result := r.db.WithContext(ctx).Exec(`
+	var result *gorm.DB
+	if dialect.IsMySQL(r.db) {
+		// MySQL error 1093 rejects referencing the UPDATE target table directly
+		// in a subquery, even through a different alias. A derived table is
+		// only immune to the error while the optimizer materializes it, so use
+		// LIMIT 1 (which blocks derived_merge) and push the predicates down
+		// instead of materializing all of wiki_folders.
+		result = r.db.WithContext(ctx).Exec(`
+UPDATE wiki_folders
+SET deleted_at = ?
+WHERE knowledge_base_id = ? AND id = ? AND deleted_at IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM wiki_pages
+    WHERE knowledge_base_id = ? AND folder_id = ? AND deleted_at IS NULL
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM (
+      SELECT 1 FROM wiki_folders
+      WHERE knowledge_base_id = ? AND parent_id = ? AND deleted_at IS NULL
+      LIMIT 1
+    ) AS child
+  )`, time.Now().UTC(), kbID, id, kbID, id, kbID, id)
+	} else {
+		result = r.db.WithContext(ctx).Exec(`
 UPDATE wiki_folders
 SET deleted_at = ?
 WHERE knowledge_base_id = ? AND id = ? AND deleted_at IS NULL
@@ -998,6 +1060,7 @@ WHERE knowledge_base_id = ? AND id = ? AND deleted_at IS NULL
     SELECT 1 FROM wiki_folders AS child
     WHERE child.knowledge_base_id = ? AND child.parent_id = ? AND child.deleted_at IS NULL
   )`, time.Now().UTC(), kbID, id, kbID, id, kbID, id)
+	}
 	if result.Error != nil {
 		return result.Error
 	}
@@ -1287,7 +1350,7 @@ func (r *wikiPageRepository) FindSimilarPages(
 	}
 
 	q := strings.ToLower(strings.TrimSpace(query))
-	if dialect.IsSQLite(r.db) {
+	if dialect.IsSQLite(r.db) || dialect.IsMySQL(r.db) {
 		return r.findSimilarPagesSQLite(ctx, kbID, q, pageTypes, limit)
 	}
 
@@ -1412,6 +1475,9 @@ func wikiTrigramJaccard(left, right map[string]struct{}) float64 {
 }
 
 func wikiNormalizedTitleSQL(db *gorm.DB) string {
+	if dialect.IsMySQL(db) {
+		return "LOWER(REGEXP_REPLACE(title, '[[:space:]]+', ''))"
+	}
 	if dialect.IsSQLite(db) {
 		// SQLite has no POSIX [[:space:]]. Strip the common separators that
 		// model formatting drift actually produces; callers still re-check
@@ -1661,7 +1727,7 @@ func (r *wikiPageRepository) Search(
 func (r *wikiPageRepository) SearchLiteral(
 	ctx context.Context, kbID, query string, limit int,
 ) ([]*types.WikiPage, error) {
-	if !dialect.IsSQLite(r.db) {
+	if !dialect.IsSQLite(r.db) && !dialect.IsMySQL(r.db) {
 		query = regexp.QuoteMeta(query)
 	}
 	return r.Search(ctx, kbID, query, limit)
@@ -1690,9 +1756,9 @@ func wikiSearchMatchArgs(pattern, escape string, withEscape bool, copies int) []
 }
 
 func (r *wikiPageRepository) wikiSearchMatchOp() (op string, withEscape bool) {
-	// SQLite / Lite (desktop single-binary) has no POSIX ~*; LIKE matches
-	// a literal substring. Postgres production keeps ~*.
-	if dialect.IsSQLite(r.db) {
+	// SQLite / Lite (desktop single-binary) and MySQL/GoldenDB have no POSIX
+	// ~*; LIKE matches a literal substring. Postgres production keeps ~*.
+	if dialect.IsSQLite(r.db) || dialect.IsMySQL(r.db) {
 		return "LIKE", true
 	}
 	return "~*", false
@@ -1720,7 +1786,13 @@ func (r *wikiPageRepository) SearchAcross(
 	if withEscape {
 		pattern = "%" + escapeLikePattern(query) + "%"
 	}
+	lower := dialect.IsMySQL(r.db)
 	pred := func(column string) string {
+		if lower {
+			// GoldenDB/MySQL run with utf8mb4_bin (case-sensitive); fold both
+			// sides to keep the SQLite LIKE case-insensitive behaviour.
+			return "LOWER(" + column + ") LIKE LOWER(?) ESCAPE ?"
+		}
 		return wikiSearchPredicate(column, op, withEscape)
 	}
 	rankExpr := "CASE " +

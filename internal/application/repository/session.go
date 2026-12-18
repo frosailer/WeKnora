@@ -564,6 +564,9 @@ func forkBootstrapJSONText(db *gorm.DB, key string) string {
 	if dialect.IsPostgres(db) {
 		return "fork_bootstrap ->> '" + key + "'"
 	}
+	if dialect.IsMySQL(db) {
+		return "JSON_UNQUOTE(JSON_EXTRACT(fork_bootstrap, '$." + key + "'))"
+	}
 	return "json_extract(fork_bootstrap, '$." + key + "')"
 }
 

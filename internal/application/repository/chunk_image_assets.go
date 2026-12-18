@@ -27,7 +27,7 @@ func (r *chunkRepository) ListImageAssets(
 	}
 	offset := max(q.Offset, 0)
 
-	d := imageAssetDialect{postgres: dialect.IsPostgres(r.db)}
+	d := imageAssetDialect{postgres: dialect.IsPostgres(r.db), mysql: dialect.IsMySQL(r.db)}
 	where, args, filtered := d.where(tenantID, kbID, q)
 	// Unfiltered, the total is the number of distinct images, which the
 	// copies index answers without probing every row.
@@ -94,6 +94,7 @@ const scopedWinnerClause = "NOT EXISTS (SELECT 1 FROM chunk_images o " +
 // differently: reading the attrs JSON and matching the keyword.
 type imageAssetDialect struct {
 	postgres bool
+	mysql    bool
 }
 
 // where is the predicate selecting the query's images: the listed copy of
@@ -127,6 +128,12 @@ func (d imageAssetDialect) where(
 				// ILIKE with the default backslash escape, the form the
 				// trigram indexes on caption / ocr_text can serve.
 				matches = append(matches, expr+" ILIKE ?")
+			} else if d.mysql {
+				// MySQL/GoldenDB default collation is utf8mb4_bin here; fold both
+				// sides. MySQL has no default LIKE escape character (and rejects
+				// the single-backslash literal ''' under the default sql_mode);
+				// the SQL literal must contain two backslashes.
+				matches = append(matches, `LOWER(`+expr+`) LIKE LOWER(?) ESCAPE '\\'`)
 			} else {
 				// sqlite's LIKE folds ASCII case only, so non-ASCII keywords
 				// match case-sensitively there.
@@ -221,6 +228,11 @@ func (d imageAssetDialect) value(f types.ImageAssetField) (string, bool) {
 		return "(i.attrs->>'" + name + "')", true
 	}
 	path := `'$."` + name + `"'`
+	if d.mysql {
+		j := "JSON_EXTRACT(i.attrs, " + path + ")"
+		return "(CASE JSON_TYPE(" + j + ") WHEN 'BOOLEAN' THEN IF(" + j + ", 'true', 'false') " +
+			"WHEN 'NULL' THEN NULL ELSE CAST(JSON_UNQUOTE(" + j + ") AS CHAR) END)", true
+	}
 	return "(CASE json_type(i.attrs, " + path + ") WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' " +
 		"ELSE CAST(json_extract(i.attrs, " + path + ") AS TEXT) END)", true
 }
@@ -229,6 +241,9 @@ func (d imageAssetDialect) value(f types.ImageAssetField) (string, bool) {
 func (d imageAssetDialect) attrsText() string {
 	if d.postgres {
 		return "i.attrs::text"
+	}
+	if d.mysql {
+		return "CAST(i.attrs AS CHAR)"
 	}
 	return "i.attrs"
 }

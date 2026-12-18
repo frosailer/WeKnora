@@ -1,4 +1,4 @@
-// Package migrations embeds versioned PostgreSQL and SQLite SQL migration files.
+// Package migrations embeds versioned PostgreSQL, SQLite and MySQL SQL migration files.
 package migrations
 
 import "embed"
@@ -12,3 +12,8 @@ var VersionedFS embed.FS
 //
 //go:embed sqlite/*.sql
 var SQLiteFS embed.FS
+
+// MySQLFS embeds MySQL/GoldenDB migration SQL files (baseline schema).
+//
+//go:embed mysql/*.sql
+var MySQLFS embed.FS

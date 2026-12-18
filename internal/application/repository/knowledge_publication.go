@@ -684,13 +684,18 @@ func commitPostProcess(db *gorm.DB, id string, attempt int, apply func(*gorm.DB)
 // ExcludePendingPostProcess keeps the startup reset and stalled-work sweep
 // from failing documents whose current attempt still has a durable handoff.
 func ExcludePendingPostProcess(q *gorm.DB) *gorm.DB {
-	return q.Where(`NOT (parse_status = ? AND EXISTS (
+	castType := "TEXT"
+	if dialect.IsMySQL(q) {
+		castType = "CHAR"
+	}
+	sql := `NOT (parse_status = ? AND EXISTS (
    SELECT 1 FROM task_pending_ops AS pending
    WHERE pending.task_type = ? AND pending.scope = ? AND pending.op IN ('publish','await_images')
    AND pending.scope_id = knowledges.id AND pending.tenant_id = knowledges.tenant_id
    AND pending.dedup_key = CAST(COALESCE((SELECT MAX(attempt) FROM knowledge_processing_spans
-       WHERE knowledge_id = knowledges.id),0) AS TEXT)
- ))`, types.ParseStatusProcessing, types.TypeKnowledgePostProcess, types.TaskScopeKnowledge)
+       WHERE knowledge_id = knowledges.id),0) AS ` + castType + `)
+ ))`
+	return q.Where(sql, types.ParseStatusProcessing, types.TypeKnowledgePostProcess, types.TaskScopeKnowledge)
 }
 
 func pendingImages(db *gorm.DB, p types.ImageMultimodalPayload) *gorm.DB {
@@ -707,6 +712,9 @@ func (r *knowledgeRepository) StartImage(ctx context.Context, p *types.ImageMult
 	// epoch on start, including to the newest delivery. No queued payload can
 	// then acknowledge the worker's slot or bypass its in-flight deadline.
 	now := time.Now().UTC()
+	if dialect.IsMySQL(r.db) {
+		return r.startImageMySQL(ctx, p, now)
+	}
 	var claimed types.TaskPendingOp
 	q := pendingImages(r.db.WithContext(ctx), *p).Model(&claimed)
 	res := q.Clauses(clause.Returning{Columns: []clause.Column{{Name: "claim_epoch"}, {Name: "fail_count"}}}).
@@ -723,6 +731,49 @@ func (r *knowledgeRepository) StartImage(ctx context.Context, p *types.ImageMult
 		p.PriorFailures = claimed.FailCount
 	}
 	return res.RowsAffected == 1, res.Error
+}
+
+// startImageMySQL is the MySQL/GoldenDB equivalent of the RETURNING update:
+// MySQL has no UPDATE ... RETURNING, so bump and read the row back inside one
+// transaction (the UPDATE row lock keeps the read atomic).
+func (r *knowledgeRepository) startImageMySQL(
+	ctx context.Context, p *types.ImageMultimodalPayload, now time.Time,
+) (bool, error) {
+	var claimed types.TaskPendingOp
+	applied := false
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := pendingImages(tx, *p).Model(&types.TaskPendingOp{}).
+			Where("id = ? AND claim_epoch >= ? AND (claimed_at IS NULL OR claimed_at <= ?)",
+				p.PendingOpID, p.ClaimEpoch, now).
+			Where(`EXISTS (SELECT 1 FROM knowledges k WHERE k.id = ? AND k.tenant_id = ?
+        AND k.knowledge_base_id = ? AND k.deleted_at IS NULL AND k.parse_status = ?)`,
+				p.KnowledgeID, p.TenantID, p.KnowledgeBaseID, types.ParseStatusProcessing).
+			UpdateColumns(map[string]any{
+				"claimed_at": now.Add(30 * time.Minute), "claim_epoch": gorm.Expr("claim_epoch + 1"),
+			})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected != 1 {
+			return nil
+		}
+		if err := tx.Table("task_pending_ops").
+			Select("claim_epoch, fail_count").
+			Where("id = ? AND tenant_id = ?", p.PendingOpID, p.TenantID).
+			Scan(&claimed).Error; err != nil {
+			return err
+		}
+		applied = true
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	if applied {
+		p.ClaimEpoch = claimed.ClaimEpoch
+		p.PriorFailures = claimed.FailCount
+	}
+	return applied, nil
 }
 
 // ReleaseImage allows a broker retry immediately. A crash instead leaves the
