@@ -1,63 +1,94 @@
-# config/builtin_models.yaml — 声明式内置模型
+# config/builtin_models.siliconflow.yaml — SiliconFlow（硅基流动）声明式内置模型
 #
-# 每个条目在启动时 UPSERT 到 models 表：is_builtin=true、managed_by=yaml、
-# tenant_id=10000，对所有租户可见；从本文件删除条目后重启即软删除对应行。
+# 独立清单，不修改、不覆盖 config/builtin_models.yaml。
 #
+# 启用方式（二选一）：
+#   1) 切换加载路径：BUILTIN_MODELS_CONFIG=config/builtin_models.siliconflow.yaml
+#      （docker 内为 /app/config/builtin_models.siliconflow.yaml，需要额外挂载该文件）
+#   2) 把下面的 builtin_models 条目合并进 config/builtin_models.yaml 的列表里
+#
+# 注意：加载器每次只读一个文件，并会软删除「上次由 YAML 管理、本次清单里
+# 不存在」的行。因此用方式 1 时，原 builtin_models.yaml 中的模型会被下线；
+# 想两套并存请用方式 2 合并（同一 tenant_id + type 只能有一个 is_default: true）。
+#
+# 约定：
+#   - 一个 base URL（https://api.siliconflow.cn/v1）同时服务 chat / embedding / rerank，
+#     客户端会自动拼上 /embeddings、/rerank；
+#   - provider 用 generic：本仓库 providers.Builtins() 只注册了通用 OpenAI 兼容厂商，
+#     写 siliconflow 会静默回退到 generic（行为等价）。若在 config/models.json 里
+#     注册了 siliconflow 厂商，可改成 siliconflow 以获得 enable_thinking / dimensions
+#     等该厂商的报文细节；
+#   - api_key 也可以写成 ${SILICONFLOW_API_KEY}，由 .env 注入（未设置时保留字面量）。
+
 builtin_models:
-  # 对话 / 知识问答（默认聊天模型）
-  - id: builtin-chat-glm52
-    name: glm52
+  # ---------- 对话 / 知识问答（默认聊天模型） ----------
+  - id: builtin-siliconflow-deepseek-v32
+    name: deepseek-ai/DeepSeek-V3.2
     type: KnowledgeQA
     source: remote
     is_default: true
-    description: GLM-5.2
+    description: DeepSeek-V3.2 (SiliconFlow)
     parameters:
-      base_url: http://77.33.121.31:3000/v1
-      api_key: xxx
-      provider: generic # 任意 OpenAI 兼容网关
-      context_window: 200000
+      base_url: https://api.siliconflow.cn/v1
+      api_key: pk-ampunwucihchtitosctjhsqvdsonyilljvwibrnhkjiejlqi
+      provider: generic
+      context_window: 164000
 
-  # 多模态：Qwen3.8-Flash-Next
-  #    写成 KnowledgeQA + supports_vision：
-  #      - 会出现在对话模型的候选里；
-  #      - 同时被当成 VLM（types.Model.SupportsType 会把 “KnowledgeQA + 视觉”
-  #        视为可用的 VLLM），知识库的图片理解可以直接选它。
-  - id: builtin-chat-qwen38-flash-next
-    name: Qwen3.8-Flash-Next-BF16
+  # ---------- 多模态 / VLM ----------
+  # 写成 KnowledgeQA + supports_vision：既出现在对话模型候选里，也能被知识库
+  # 的图片理解直接选中（types.Model.SupportsType 把「KnowledgeQA + 视觉」视为 VLLM）。
+  - id: builtin-siliconflow-qwen3-vl-32b
+    name: Qwen/Qwen3-VL-32B-Instruct
     type: KnowledgeQA
     source: remote
     is_default: false
-    description: Qwen3.8 Flash Next
+    description: Qwen3-VL-32B-Instruct (SiliconFlow)
     parameters:
-      base_url: http://77.33.121.31:3000/v1
-      api_key: xxx
+      base_url: https://api.siliconflow.cn/v1
+      api_key: pk-ampunwucihchtitosctjhsqvdsonyilljvwibrnhkjiejlqi
       provider: generic
       supports_vision: true
-      context_window: 128000
+      context_window: 262000
 
-  # 向量模型（默认 embedding 模型）
-  - id: builtin-embedding-qwen3-4b
-    name: Qwen3-Embedding-4B
+  - id: builtin-siliconflow-qwen3-vl-30b-a3b
+    name: Qwen/Qwen3-VL-30B-A3B-Instruct
+    type: KnowledgeQA
+    source: remote
+    is_default: false
+    description: Qwen3-VL-30B-A3B-Instruct (SiliconFlow)
+    parameters:
+      base_url: https://api.siliconflow.cn/v1
+      api_key: pk-ampunwucihchtitosctjhsqvdsonyilljvwibrnhkjiejlqi
+      provider: generic
+      supports_vision: true
+      context_window: 262144
+
+  # ---------- 向量模型（默认 embedding 模型） ----------
+  # dimension 必须与 SiliconFlow 实际返回的宽度一致（Qwen3-Embedding-4B = 2560）。
+  - id: builtin-siliconflow-embedding-qwen3-4b
+    name: Qwen/Qwen3-Embedding-4B
     type: Embedding
     source: remote
     is_default: true
-    description: Qwen3-Embedding-4B
+    description: Qwen3-Embedding-4B (SiliconFlow)
     parameters:
-      base_url: http://77.6.65.47:8099/api/model/5494ae84-ed03-4c70-810f-d176cb3ab857/embeddings
-      api_key: sk-miigutkpgobjodvuugovkkhxbmywedszluavpmpzkeocpkvr
+      base_url: https://api.siliconflow.cn/v1
+      api_key: pk-ampunwucihchtitosctjhsqvdsonyilljvwibrnhkjiejlqi
       provider: generic
       embedding_parameters:
         dimension: 2560
         truncate_prompt_tokens: 0
 
-  # 重排模型（默认 rerank 模型）
-  - id: builtin-rerank-qwen3-4b
-    name: Qwen3-Reranker-4B
+  # ---------- 重排模型（默认 rerank 模型） ----------
+  # /rerank 返回归一化后的 relevance_score，默认 score_scale=probability，无需配置；
+  # 若换成自建 vLLM/SGLang 后端返回原始 logit，在 extra_config 里加 score_scale: logit。
+  - id: builtin-siliconflow-rerank-qwen3-4b
+    name: Qwen/Qwen3-Reranker-4B
     type: Rerank
     source: remote
     is_default: true
-    description: Qwen3-Reranker-4B
+    description: Qwen3-Reranker-4B (SiliconFlow)
     parameters:
-      base_url: http://77.6.65.47:8099/api/model/ece48f18-51ec-4acb-988d-2c13652e406e/rerank
-      api_key: sk-miigutkpgobjodvuugovkkhxbmywedszluavpmpzkeocpkvr
+      base_url: https://api.siliconflow.cn/v1
+      api_key: pk-ampunwucihchtitosctjhsqvdsonyilljvwibrnhkjiejlqi
       provider: generic
