@@ -24,10 +24,6 @@ func NewSystemSettingRepository(db *gorm.DB) interfaces.SystemSettingRepository 
 	return &systemSettingRepository{db: db}
 }
 
-// Get fetches a system setting by key. Returns (nil, nil) when the row
-// does not exist — the resolver service treats "missing" as "fall back
-// to ENV / default", so a 404 here is a normal control-flow signal,
-// not an error. Real DB errors (connection lost, etc.) surface up.
 // keyCol quotes the natural-key column on MySQL/GoldenDB, where KEY is reserved.
 func (r *systemSettingRepository) keyCol() string {
 	if isMySQL(r.db) {
@@ -36,6 +32,10 @@ func (r *systemSettingRepository) keyCol() string {
 	return "key"
 }
 
+// Get fetches a system setting by key. Returns (nil, nil) when the row
+// does not exist — the resolver service treats "missing" as "fall back
+// to ENV / default", so a 404 here is a normal control-flow signal,
+// not an error. Real DB errors (connection lost, etc.) surface up.
 func (r *systemSettingRepository) Get(ctx context.Context, key string) (*types.SystemSetting, error) {
 	var s types.SystemSetting
 	err := r.db.WithContext(ctx).Where(r.keyCol()+" = ?", key).First(&s).Error

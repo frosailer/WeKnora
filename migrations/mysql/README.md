@@ -53,10 +53,10 @@ python3 scripts/mysql/gen_mysql_baseline.py pg_schema.sql \
 - 仓储层方言：`internal/application/repository/sql_dialect.go` 提供 JSON 取值/大小写/随机排序辅助；已改写 `chunk.go`、`knowledge.go`、`model_usage.go`、`organization.go`、`session.go`、`user.go`、`mcp_metadata.go`、`wiki_recovery.go`、`wiki_page.go`、`wiki_page_links.go`、`image_source_order.go`、`chunk_image_assets.go`、`temporary_document.go`、`task_queue.go`（含 anchor 领取 SQL）、`knowledge_span_repo.go`、`mcp_tool_approval_repository.go`、`system_setting.go`（`key` 保留字加反引号）、`attachment_descriptions.go`、`knowledge_publication.go`、`document_progress.go`、行锁辅助（`sandbox_allocation`/`storagebackend`/`vectorstore`/`wiki_ingest_progress`）；
 - 向量检索走 Milvus：无需改代码，`RETRIEVE_DRIVER=milvus` + `MILVUS_ADDRESS` 等。
 
-### 二轮静态检查修复（MySQL 方言加固）
+### 二/三轮静态检查修复（MySQL 方言加固）
 
 - **DSN 会话时区/自动提交**：`BuildMySQLGORMDSN` 与迁移 DSN 对每条连接下发 `time_zone='+00:00'` 与 `autocommit=1`，与 `loc=UTC` 对齐，避免 GoldenDB 服务端默认 +08:00 / 会话 autocommit 关闭导致 `DATETIME(6)` 与 `NOW()/CURRENT_TIMESTAMP` 混用错 8 小时或写入未提交；
-- **LIKE ESCAPE 绑定参数**：`chunk_image_assets.go`、`document_progress.go` 的 MySQL 分支改用 `ESCAPE ?` 绑定反斜杠参数，不再依赖 `NO_BACKSLASH_ESCAPES` 关闭时的 `'\\'` 字面量；所有 LIKE 均为 `ESCAPE ?` 绑定参数；
+- **LIKE ESCAPE 绑定参数**：`chunk_image_assets.go`、`document_progress.go` 的 MySQL 分支改用 `ESCAPE ?` 绑定反斜杠参数，不再依赖 `NO_BACKSLASH_ESCAPES` 关闭时的 `'\\'` 字面量；MySQL 分支的 LIKE 均为 `ESCAPE ?` 绑定参数（PG/SQLite 分支保持原样）；
 - **`mcp_metadata.SaveMetadata` 并发保护**：MySQL 不支持 `ON CONFLICT ... WHERE`，改为 `IF(VALUES(synced_at) >= mcp_metadata.synced_at, VALUES(col), col)`，旧刷新不会覆盖新刷新；
 - **`wikiPageRepository.DeleteFolder`**：MySQL 报 1093（子查询直接引用 UPDATE 目标表），MySQL 分支把子文件夹探测包成带 `LIMIT 1` 的派生表（强制物化、阻止 `derived_merge`，并把谓词下推到子查询）；
 - **非主键自增 `SeqID`**：GORM/MySQL 只回填主键自增；`CreateChunks` 与 `knowledgeTagRepository.Create` 插入后按主键回读 `seq_id`，FAQ/标签返回值不再为 0；

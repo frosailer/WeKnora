@@ -24,9 +24,6 @@
 ```
 docs/customization/
 ├── README.md          # 本文件：总览、变更总表、验收清单
-├── requirements.md    # 需求文档：RQ-001 ~ RQ-036
-├── technical.md       # 技术文档：实现方案、落点与契约
-├── testing.md         # 测试文档：用例、回归与验收
 ├── changes.md         # 逐条变更明细（ZS-xxx）
 ├── upstream-sync.md   # 上游同步工作流
 └── tools/             # 幂等脚本（可选，见 upstream-sync.md）
@@ -89,7 +86,7 @@ docs/customization/
 | 历史数据边界 | 本项目从未部署使用，**所有功能都不需要考虑存量数据兼容**（IM 无历史渠道、无旧配置、无旧会话） |
 | 工具箱「浏览器连接」 | 只隐藏入口（含聊天里指向它的两处跳转），保留 `BrowserConnectionSettings.vue` 与 `stores/browserConnection.ts`（对应 ZS-10） |
 | 后端文案（ZS-12） | 提示词全量中文化；品牌词改「智源 / ZSource」；研发主体表述改为「产品研发部」 |
-| 验证方式 | 不做镜像构建，只做代码级自检（文件解析、品牌词残留扫描、差异复核） |
+| 验证方式 | 不做镜像构建，只做代码级自检（文件解析、品牌词残留扫描、差异复核）；ZS-34 例外，另用本地 docker（MySQL 8.0 + Milvus）做迁移与接口实测 |
 | 数据库 / 向量库（ZS-34） | 主库按行内要求改 MySQL 兼容：GoldenDB 6.1 集中式（MySQL 8.0.2x 兼容，默认 `utf8mb4_bin`、`lower_case_table_names=1`）；已在 `zntmh_agent SP10` / `zntmh_db SP9` 两套 GoldenDB 6.1 实例实测方言能力并据此加固（`clientFoundRows`、`INSERT IGNORE`、`GET_LOCK` 锁名、派生表+`FOR UPDATE` 丢锁等，详见 `migrations/mysql/README.md`）；向量库改 Milvus（`RETRIEVE_DRIVER=milvus`，已有实现）；Postgres/pgvector 不再作为主库与向量库 |
 
 > 后续任务请沿用上面「无历史数据」的前提，不要再为兼容旧数据做额外分支。
@@ -192,7 +189,7 @@ docs/customization/
 - `internal/database/dialect/dialect.go`、`internal/database/dialect.go`、`internal/database/dsn.go`、`internal/database/migration.go`（`MySQL`/`IsMySQL`、`InsertDoNothingClauses`、MySQL DSN 与会话参数/`clientFoundRows`/`loc=UTC`+`time_zone='+00:00'`+`autocommit=1`、golang-migrate MySQL 驱动与 `DatabaseName` 锁名/版本查询）
 - `internal/container/container.go`（`DB_DRIVER=mysql` 分支、dialector 断言、`resolveStorageProviderPending` MySQL 取值）
 - `internal/application/repository/sql_dialect.go`（JSON 取值、大小写不敏感 LIKE、随机排序、`InsertDoNothingClauses` 包装）
-- 仓储层方言改写：`chunk.go`、`knowledge.go`、`model_usage.go`、`organization.go`、`session.go`、`user.go`、`mcp_metadata.go`、`wiki_recovery.go`、`wiki_page.go`、`wiki_page_links.go`、`image_source_order.go`、`chunk_image_assets.go`、`temporary_document.go`、`task_queue.go`、`knowledge_span_repo.go`、`mcp_tool_approval_repository.go`、`system_setting.go`、`attachment_descriptions.go`、`knowledge_publication.go`、`sandbox_allocation.go`、`message_suggestion.go`、`tag.go`
+- 仓储层方言改写：`chunk.go`、`knowledge.go`、`model_usage.go`、`organization.go`、`session.go`、`user.go`、`mcp_metadata.go`、`wiki_recovery.go`、`wiki_page.go`、`wiki_page_links.go`、`image_source_order.go`、`chunk_image_assets.go`、`temporary_document.go`、`task_queue.go`、`knowledge_span_repo.go`、`mcp_tool_approval_repository.go`、`system_setting.go`、`attachment_descriptions.go`、`knowledge_publication.go`、`sandbox_allocation.go`、`message_suggestion.go`、`tag.go`、`wiki_ingest_progress.go`
 - `internal/application/service/document_progress.go`、`storagebackend.go`、`vectorstore.go`、`automation_scheduler.go`（锁与 SQL 兼容、DoNothing 插入语义）
 - `go.mod` / `go.sum`、`.gitattributes`（`gorm.io/driver/mysql`；`go.mod/go.sum` 固定 LF）
 
@@ -228,7 +225,7 @@ docs/customization/
 | 账号体系 | `internal/types/user.go`、`service/user.go`、`handler/{auth,tenant_member,tenant_invitation,auth_register_by_invite,system}.go`、`types/organization.go`、`Login.vue`、`api/auth`、3 个管理弹窗、i18n ×2 | 必需（明确需求） | 中（认证协议） | 不能 |
 | 数据库方言（MySQL/GoldenDB） | `internal/database/*`、`internal/container/container.go`、`internal/application/repository/*`（20+ 文件）、`internal/application/service/{document_progress,storagebackend,vectorstore}.go`、`migrations/mysql/`、`scripts/mysql/gen_mysql_baseline.py` | 必需（行内要求 MySQL/GoldenDB 主库 + Milvus） | 中-高（上游迁移与 PG SQL 会持续新增） | 不能（不改无法在 MySQL 上运行） |
 
-**结论**：除入口裁剪和深色模式 logo 规则外，其余改动都是需求直接对应的最小编辑；接口层面只有 ZS-22 新增 1 个管理接口（`/system/admin/tenants/:id/storage-quota`），未改 HTTP 数据结构、ID 与存储键；ZS-34 新增 `DB_DRIVER=mysql` 驱动的表结构与方言分支（HTTP 接口不变）。资源文件占 27 个，属一次性替换；升级时按 `upstream-sync.md` 的冲突热区表处理，需求层面的完整清单见 `requirements.md`。
+**结论**：除入口裁剪和深色模式 logo 规则外，其余改动都是需求直接对应的最小编辑；接口层面只有 ZS-22 新增 1 个管理接口（`/system/admin/tenants/:id/storage-quota`），未改 HTTP 数据结构、ID 与存储键；ZS-34 新增 `DB_DRIVER=mysql` 驱动的表结构与方言分支（HTTP 接口不变）。资源文件占 27 个，属一次性替换；升级时按 `upstream-sync.md` 的冲突热区表处理，需求层面的完整清单见 §4 变更总表。
 
 ## 6. 构建与验收
 

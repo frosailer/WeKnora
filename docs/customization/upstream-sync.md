@@ -16,18 +16,18 @@
 ```
 upstream/main        # 只读，永远对齐腾讯仓库
         │
-        └── company/main   # 我们的分支：上游 + 全部 ZS-xx 定制提交
+        └── dev-rebs       # 我们的分支：上游 + 全部 ZS-xx 定制提交
 ```
 
-- 定制改动**只提交到 `company/main`**，不要往 `upstream` 推。
-- 每个 ZS-xx 一个独立 commit，提交信息统一前缀：`[ZS-03] theme: green -> blue brand palette`。
-  好处：`git log --grep "ZS-"` 一眼看全部定制；`git revert <sha>` 可单条回滚；`git format-patch` 可导出补丁。
+- 定制改动**只提交到 `dev-rebs`**，不要往 `upstream` 推。
+- 每个 ZS-xx 一个独立 commit（加固/修复可追加 commit，信息中注明同一编号），提交信息用 conventional commits 前缀（`feat(db): ...` / `fix(agent): ...`），正文注明 `ZS-xx`（历史提交也有 `[ZS-03] theme: ...` 写法）。
+  好处：`git log --grep "ZS-"` 可检索定制提交；`git revert <sha>` 可单条回滚；`git format-patch` 可导出补丁。
 
 ## 2. 一次上游升级的标准流程
 
 ```bash
 git fetch upstream
-git checkout company/main
+git checkout dev-rebs
 git merge upstream/main          # 或 rebase，按团队习惯；merge 更利于定位冲突归属
 
 # 冲突处理：只看 README「被我们改过的文件速查」那一批
@@ -49,7 +49,7 @@ git tag company-v$(cat VERSION)-1
 1. **优先保留上游结构，把我们的改动重新叠加**（而不是把上游旧代码整段留住）。
 2. 纯删除类改动（ZS-05/06/07/09/10）通常表现为「上游在原文位置新增了内容」→ 保留上游新增，再重新执行一次删除。
 3. 大段文案类冲突（ZS-01）不要手工逐行合并，直接取上游版本，再跑脚本重放。
-4. 每次升级完成后，在 `changes.md` 对应条目下追加一行「YYYY-MM-DD 上游 vX.Y.Z：无冲突 / 已重放」。
+4. 每次升级完成后，在 `changes.md`「实施记录」表追加一行，并在「上游同步记录」章节记录冲突与重放细节。
 
 ## 3. 冲突热区与策略
 
@@ -77,7 +77,7 @@ git tag company-v$(cat VERSION)-1
 
 `docs/customization/tools/rebrand-i18n.mjs` 的职责：
 
-- 对 `frontend/src/i18n/locales/zh-CN.ts`、`en-US.ts` 做**幂等**替换：
+- 对 `frontend/src/i18n/locales/{zh-CN,en-US}/*.ts`（0.9.x 拆分后的目录布局；旧单文件布局 `zh-CN.ts`、`en-US.ts` 也兼容）做**幂等**替换：
   - `WeKnora Cloud` → `智源云` / `ZSource Cloud`
   - `WeKnora 助手` → `智源助手`
   - 其余 `WeKnora` → `智源` / `ZSource`

@@ -566,7 +566,7 @@ func (r *taskPendingOpsRepository) DiscardUnclaimed(
 // A missing row returns (0, nil): the caller's ID may have been removed
 // by a concurrent DeleteByIDs (e.g. dead-letter path), which is benign.
 func (r *taskPendingOpsRepository) IncrFailCount(ctx context.Context, id int64) (int, error) {
-	if dialect.IsPostgres(r.db) {
+	if !dialect.IsMySQL(r.db) {
 		var newCount int
 		err := r.db.WithContext(ctx).Raw(
 			`UPDATE task_pending_ops SET fail_count = fail_count + 1 WHERE id = ? RETURNING fail_count`,
@@ -577,7 +577,7 @@ func (r *taskPendingOpsRepository) IncrFailCount(ctx context.Context, id int64) 
 		}
 		return newCount, nil
 	}
-	// MySQL/SQLite lack UPDATE ... RETURNING: bump and read in one transaction.
+	// MySQL/GoldenDB lack UPDATE ... RETURNING: bump and read in one transaction.
 	var newCount int
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		res := tx.Exec(`UPDATE task_pending_ops SET fail_count = fail_count + 1 WHERE id = ?`, id)
