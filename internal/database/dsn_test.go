@@ -336,6 +336,9 @@ func TestBuildMySQLGORMDSNSessionParams(t *testing.T) {
 	if !cfg.ParseTime || cfg.Loc != time.UTC {
 		t.Fatalf("parseTime=%v loc=%v, want true/UTC", cfg.ParseTime, cfg.Loc)
 	}
+	if !cfg.ClientFoundRows {
+		t.Fatal("clientFoundRows must be enabled: GoldenDB reports matched rows, stock MySQL changed rows")
+	}
 	if cfg.Params["time_zone"] != "'+00:00'" {
 		t.Fatalf("time_zone param = %q, want quoted +00:00", cfg.Params["time_zone"])
 	}
@@ -363,6 +366,12 @@ func TestMySQLConfigFromMigrateURLSessionParams(t *testing.T) {
 	if !parsed.MultiStatements || !parsed.ParseTime || parsed.Loc != time.UTC || parsed.Collation != "utf8mb4_bin" {
 		t.Fatalf("unexpected migration DSN flags: multi=%v parse=%v loc=%v collation=%q",
 			parsed.MultiStatements, parsed.ParseTime, parsed.Loc, parsed.Collation)
+	}
+	if !parsed.ClientFoundRows || !cfg.ClientFoundRows {
+		t.Fatal("migration DSN must enable clientFoundRows")
+	}
+	if cfg.DBName != "weknora" {
+		t.Fatalf("migration config DBName = %q, want weknora", cfg.DBName)
 	}
 	if parsed.Params["time_zone"] != "'+00:00'" || parsed.Params["autocommit"] != "1" {
 		t.Fatalf("migration session params = %v", parsed.Params)

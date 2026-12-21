@@ -7,11 +7,11 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/automation"
+	"github.com/Tencent/WeKnora/internal/database/dialect"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/runtime"
 	"github.com/Tencent/WeKnora/internal/types"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 const (
@@ -200,7 +200,7 @@ func (s *AutomationService) claim(ctx context.Context, a *types.Automation, now 
 		} else if reason != "" {
 			run.Status, run.Error, run.FinishedAt = types.AutomationRunSkipped, reason, &now
 		}
-		ins := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(run)
+		ins := tx.Clauses(dialect.InsertDoNothingClauses(tx, nil)...).Create(run)
 		if ins.Error != nil {
 			return ins.Error
 		}

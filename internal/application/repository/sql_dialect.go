@@ -3,7 +3,15 @@ package repository
 import (
 	"github.com/Tencent/WeKnora/internal/database/dialect"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
+
+// insertDoNothing builds clauses for an insert that silently skips duplicate-key
+// rows; see dialect.InsertDoNothingClauses for the MySQL/GoldenDB RowsAffected
+// rationale.
+func insertDoNothing(db *gorm.DB, columns []clause.Column) []clause.Expression {
+	return dialect.InsertDoNothingClauses(db, columns)
+}
 
 // jsonTextExpr returns a SQL expression that extracts a top-level JSON key as
 // unquoted text for the active dialect:

@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -55,15 +57,13 @@ func (r *wikiPageRepository) AddInLink(
 func (r *wikiPageRepository) RemoveInLink(
 	ctx context.Context, tenantID uint64, kbID, targetSlug, sourceSlug string,
 ) error {
+	if dialect.IsMySQL(r.db) {
+		return r.removeInLinkMySQL(ctx, tenantID, kbID, targetSlug, sourceSlug)
+	}
 	links := r.wikiLinkArraySQL("in_links")
 	query := r.wikiInLinkTarget(ctx, tenantID, kbID, targetSlug)
 	var value any
-	if dialect.IsMySQL(r.db) {
-		query = query.Where("JSON_CONTAINS("+links+", JSON_QUOTE(?))", sourceSlug)
-		value = gorm.Expr("COALESCE((SELECT JSON_ARRAYAGG(CAST(jt.v AS JSON)) FROM JSON_TABLE("+
-			links+", '$[*]' COLUMNS (ord FOR ORDINALITY, v JSON PATH '$')) AS jt "+
-			"WHERE JSON_UNQUOTE(jt.v) <> ?), JSON_ARRAY())", sourceSlug)
-	} else if dialect.IsSQLite(r.db) {
+	if dialect.IsSQLite(r.db) {
 		query = query.Where("EXISTS (SELECT 1 FROM json_each("+links+") WHERE value = ?)", sourceSlug)
 		value = gorm.Expr("CAST((SELECT json_group_array(value) FROM (SELECT value FROM json_each("+
 			links+") WHERE value <> ? ORDER BY CAST(key AS INTEGER))) AS BLOB)", sourceSlug)
@@ -72,6 +72,50 @@ func (r *wikiPageRepository) RemoveInLink(
 		value = gorm.Expr(links+" - CAST(? AS text)", sourceSlug)
 	}
 	return query.Updates(map[string]any{"in_links": value, "updated_at": time.Now().UTC()}).Error
+}
+
+// removeInLinkMySQL 在行锁下做读改写：MySQL 的 JSON_ARRAYAGG 不保证输入顺序，
+// JSON_TABLE 展开后再聚合可能打乱 in_links 顺序，所以按原数组顺序在 Go 中过滤。
+func (r *wikiPageRepository) removeInLinkMySQL(
+	ctx context.Context, tenantID uint64, kbID, targetSlug, sourceSlug string,
+) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var raw []byte
+		err := tx.Raw(`SELECT in_links FROM wiki_pages
+			WHERE tenant_id = ? AND knowledge_base_id = ? AND slug = ? AND deleted_at IS NULL
+			LIMIT 1 FOR UPDATE`, tenantID, kbID, targetSlug).Row().Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		links := make([]string, 0)
+		if len(raw) > 0 && string(raw) != "null" {
+			if err := json.Unmarshal(raw, &links); err != nil {
+				return fmt.Errorf("decode wiki in_links: %w", err)
+			}
+		}
+		filtered := make([]string, 0, len(links))
+		found := false
+		for _, link := range links {
+			if link == sourceSlug {
+				found = true
+				continue
+			}
+			filtered = append(filtered, link)
+		}
+		if !found {
+			return nil
+		}
+		encoded, err := json.Marshal(filtered)
+		if err != nil {
+			return fmt.Errorf("encode wiki in_links: %w", err)
+		}
+		return tx.Exec(`UPDATE wiki_pages SET in_links = CAST(? AS JSON), updated_at = ?
+			WHERE tenant_id = ? AND knowledge_base_id = ? AND slug = ? AND deleted_at IS NULL`,
+			string(encoded), time.Now().UTC(), tenantID, kbID, targetSlug).Error
+	})
 }
 
 // UpdateLinks 只保存重建得到的链接；旧链接、正文或版本已变化时返回冲突，不覆盖并发写入。

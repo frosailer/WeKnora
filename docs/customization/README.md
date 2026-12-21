@@ -75,7 +75,7 @@ docs/customization/
 | ZS-31 | 用户名只允许小写字母和数字（登录 / 注册 / 管理员建号） | `Login.vue`、`CreateUserDialog.vue`、i18n ×2 | 低（需重建前端镜像） | 已实施 |
 | ZS-32 | 平台管理员可修改用户用户名与手机号 | 后端 `user` repo/service/interfaces、`handler/system.go`、`types/audit_log.go`、`router/routes_auth_tenant.go`；前端 `EditUserIdentityDialog.vue`、`UserManagement.vue`、`api/system`、i18n/审计 | 低 | 已实施 |
 | ZS-33 | 修复审批卡片内置操作判断；前端日志前缀去品牌 | `ToolApprovalCard.vue`、前端 console 日志前缀（8 个文件） | 低 | 已实施 |
-| ZS-34 | 主库切换 MySQL 8.0 / GoldenDB 6.1（`DB_DRIVER=mysql`，含种子数据/序列起点对齐 PG），向量库切换 Milvus | `internal/database/{dialect,dsn,migration}.go`、`internal/database/dialect/dialect.go`、`internal/container/container.go`、`migrations/mysql/`、`scripts/mysql/gen_mysql_baseline.py`、`internal/application/repository/*`（20+ 文件）、`internal/application/service/{document_progress,storagebackend,vectorstore}.go` | 中-高（上游新增 versioned 迁移与 PG 方言 SQL 需同步补 MySQL 基线/分支；PG/SQLite 分支保留） | 已实施 |
+| ZS-34 | 主库切换 MySQL 8.0 / GoldenDB 6.1（`DB_DRIVER=mysql`，含种子数据/序列起点对齐 PG、GoldenDB 6.1 实测加固），向量库切换 Milvus | `internal/database/{dialect,dsn,migration}.go`、`internal/database/dialect/dialect.go`、`internal/container/container.go`、`migrations/mysql/`、`scripts/mysql/gen_mysql_baseline.py`、`internal/application/repository/*`（20+ 文件）、`internal/application/service/{automation_scheduler,document_progress,storagebackend,vectorstore}.go`、`.gitattributes` | 中-高（上游新增 versioned 迁移与 PG 方言 SQL 需同步补 MySQL 基线/分支；PG/SQLite 分支保留） | 已实施 |
 
 ## 4.1 已确认的决策（2026-11-13）
 
@@ -90,7 +90,7 @@ docs/customization/
 | 工具箱「浏览器连接」 | 只隐藏入口（含聊天里指向它的两处跳转），保留 `BrowserConnectionSettings.vue` 与 `stores/browserConnection.ts`（对应 ZS-10） |
 | 后端文案（ZS-12） | 提示词全量中文化；品牌词改「智源 / ZSource」；研发主体表述改为「产品研发部」 |
 | 验证方式 | 不做镜像构建，只做代码级自检（文件解析、品牌词残留扫描、差异复核） |
-| 数据库 / 向量库（ZS-34） | 主库按行内要求改 MySQL 兼容：GoldenDB 6.1 集中式（MySQL 8.0.2x 兼容，默认 `utf8mb4_bin`、`lower_case_table_names=1`），本地用 `mysql:8.0` 模拟验证；向量库改 Milvus（`RETRIEVE_DRIVER=milvus`，代码已有实现）；Postgres/pgvector 不再作为主库与向量库 |
+| 数据库 / 向量库（ZS-34） | 主库按行内要求改 MySQL 兼容：GoldenDB 6.1 集中式（MySQL 8.0.2x 兼容，默认 `utf8mb4_bin`、`lower_case_table_names=1`）；已在 `zntmh_agent SP10` / `zntmh_db SP9` 两套 GoldenDB 6.1 实例实测方言能力并据此加固（`clientFoundRows`、`INSERT IGNORE`、`GET_LOCK` 锁名、派生表+`FOR UPDATE` 丢锁等，详见 `migrations/mysql/README.md`）；向量库改 Milvus（`RETRIEVE_DRIVER=milvus`，已有实现）；Postgres/pgvector 不再作为主库与向量库 |
 
 > 后续任务请沿用上面「无历史数据」的前提，不要再为兼容旧数据做额外分支。
 
@@ -186,15 +186,15 @@ docs/customization/
 
 **数据库与向量库（ZS-34）**
 
-- `migrations/mysql/000000_init.{up,down}.sql`、`000001_triggers.{up,down}.sql`、`README.md`（MySQL/GoldenDB 基线 schema、`chunk_images`/`mcp_services` 触发器、生成方式与限制）
+- `migrations/mysql/000000_init.{up,down}.sql`、`000001_triggers.{up,down}.sql`、`README.md`（MySQL/GoldenDB 基线 schema、`chunk_images`/`mcp_services` 触发器含 JSON NULL 防护、生成方式、限制与 GoldenDB 6.1 实测结果）
 - `migrations/embed.go`（`MySQLFS`）
 - `scripts/mysql/gen_mysql_baseline.py`（从 PG 最终 schema 的 `pg_dump` 生成 MySQL 基线）
-- `internal/database/dialect/dialect.go`、`internal/database/dialect.go`、`internal/database/dsn.go`、`internal/database/migration.go`（`MySQL`/`IsMySQL`、MySQL DSN 与会话参数、golang-migrate MySQL 驱动与版本查询）
+- `internal/database/dialect/dialect.go`、`internal/database/dialect.go`、`internal/database/dsn.go`、`internal/database/migration.go`（`MySQL`/`IsMySQL`、`InsertDoNothingClauses`、MySQL DSN 与会话参数/`clientFoundRows`/`loc=UTC`+`time_zone='+00:00'`+`autocommit=1`、golang-migrate MySQL 驱动与 `DatabaseName` 锁名/版本查询）
 - `internal/container/container.go`（`DB_DRIVER=mysql` 分支、dialector 断言、`resolveStorageProviderPending` MySQL 取值）
-- `internal/application/repository/sql_dialect.go`（JSON 取值、大小写不敏感 LIKE、随机排序辅助）
-- 仓储层方言改写：`chunk.go`、`knowledge.go`、`model_usage.go`、`organization.go`、`session.go`、`user.go`、`mcp_metadata.go`、`wiki_recovery.go`、`wiki_page.go`、`wiki_page_links.go`、`image_source_order.go`、`chunk_image_assets.go`、`temporary_document.go`、`task_queue.go`、`knowledge_span_repo.go`、`mcp_tool_approval_repository.go`、`system_setting.go`、`attachment_descriptions.go`、`knowledge_publication.go`、`sandbox_allocation.go`
-- `internal/application/service/document_progress.go`、`storagebackend.go`、`vectorstore.go`（锁与 SQL 兼容）
-- `go.mod` / `go.sum`（`gorm.io/driver/mysql`）
+- `internal/application/repository/sql_dialect.go`（JSON 取值、大小写不敏感 LIKE、随机排序、`InsertDoNothingClauses` 包装）
+- 仓储层方言改写：`chunk.go`、`knowledge.go`、`model_usage.go`、`organization.go`、`session.go`、`user.go`、`mcp_metadata.go`、`wiki_recovery.go`、`wiki_page.go`、`wiki_page_links.go`、`image_source_order.go`、`chunk_image_assets.go`、`temporary_document.go`、`task_queue.go`、`knowledge_span_repo.go`、`mcp_tool_approval_repository.go`、`system_setting.go`、`attachment_descriptions.go`、`knowledge_publication.go`、`sandbox_allocation.go`、`message_suggestion.go`、`tag.go`
+- `internal/application/service/document_progress.go`、`storagebackend.go`、`vectorstore.go`、`automation_scheduler.go`（锁与 SQL 兼容、DoNothing 插入语义）
+- `go.mod` / `go.sum`、`.gitattributes`（`gorm.io/driver/mysql`；`go.mod/go.sum` 固定 LF）
 
 **解析引擎与沙箱（ZS-15）**
 
@@ -282,3 +282,4 @@ go build ./...
 - [ ] `docs/customization/changes.md` 中对应条目状态改为「已实施」
 - [ ] （ZS-34）`DB_DRIVER=mysql` 时应用健康启动，迁移到最新版本；`GET /api/v1/vector-stores` 返回 `__env_milvus__`（Milvus）
 - [ ] （ZS-34）MySQL 下注册/登录、知识库创建、系统设置、Wiki 页面/搜索/链接、图库列表、上传入队正常；限制见 `migrations/mysql/README.md`
+- [ ] （ZS-34）GoldenDB 6.1：DBA 已执行 `SET GLOBAL log_bin_trust_function_creators=1`（触发器迁移前提）、账号权限满足要求；关注 `clientFoundRows` 与 `RowsAffected` 语义、迁移锁名非空、应用日志无 1093/3057/1205 等方言错误

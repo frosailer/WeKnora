@@ -128,18 +128,19 @@ func (d imageAssetDialect) where(
 				// ILIKE with the default backslash escape, the form the
 				// trigram indexes on caption / ocr_text can serve.
 				matches = append(matches, expr+" ILIKE ?")
+				args = append(args, pattern)
 			} else if d.mysql {
 				// MySQL/GoldenDB default collation is utf8mb4_bin here; fold both
-				// sides. MySQL has no default LIKE escape character (and rejects
-				// the single-backslash literal ''' under the default sql_mode);
-				// the SQL literal must contain two backslashes.
-				matches = append(matches, `LOWER(`+expr+`) LIKE LOWER(?) ESCAPE '\\'`)
+				// sides. Bind the escape character so NO_BACKSLASH_ESCAPES does
+				// not change how a literal backslash is interpreted.
+				matches = append(matches, "LOWER("+expr+") LIKE LOWER(?) ESCAPE ?")
+				args = append(args, pattern, likeEscapeChar)
 			} else {
 				// sqlite's LIKE folds ASCII case only, so non-ASCII keywords
 				// match case-sensitively there.
 				matches = append(matches, expr+" LIKE ? ESCAPE '"+likeEscapeChar+"'")
+				args = append(args, pattern)
 			}
-			args = append(args, pattern)
 		}
 		if len(matches) == 0 {
 			matches = []string{"1 = 0"}

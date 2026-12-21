@@ -22,6 +22,10 @@ const defaultMySQLPort = "3306"
 // GoldenDB 6.1 defaults that the DSN pins so local MySQL 8.0 behaves the same:
 //   - collation utf8mb4_bin (GoldenDB default is case-sensitive)
 //   - parseTime=true + loc=UTC (no implicit Asia/Shanghai parsing)
+//   - clientFoundRows=true: GoldenDB always reports matched rows for UPDATE
+//     (matching PostgreSQL/SQLite), while stock MySQL reports changed rows.
+//     Code that relies on RowsAffected for no-op lock updates / idempotent
+//     patching expects matched rows on every driver.
 
 // BuildMySQLGORMDSN builds a go-sql-driver/mysql DSN for the GORM MySQL
 // dialector (MySQL 8.0 / GoldenDB 6.1).
@@ -35,6 +39,7 @@ func BuildMySQLGORMDSN(host, port, user, password, dbName string) string {
 	cfg.Collation = "utf8mb4_bin"
 	cfg.ParseTime = true
 	cfg.Loc = time.UTC
+	cfg.ClientFoundRows = true
 	cfg.Timeout = 10 * time.Second
 	cfg.Params = mysqlSessionParams()
 	return cfg.FormatDSN()
@@ -89,6 +94,7 @@ func MySQLConfigFromMigrateURL(dsn string) (*mysqlDriver.Config, string, error) 
 	cfg.Collation = "utf8mb4_bin"
 	cfg.ParseTime = true
 	cfg.Loc = time.UTC
+	cfg.ClientFoundRows = true
 	cfg.MultiStatements = true
 	cfg.Timeout = 10 * time.Second
 	cfg.Params = mysqlSessionParams()

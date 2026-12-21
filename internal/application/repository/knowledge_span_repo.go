@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/common"
@@ -139,8 +140,20 @@ func lockParseAttempt(tx *gorm.DB, id string) error {
 	}
 	if dialect.IsMySQL(tx) {
 		// MySQL has no transaction-scoped advisory lock; lock the owning
-		// knowledge row instead to serialize attempt allocation/publication.
-		return tx.Exec("SELECT id FROM knowledges WHERE id = ? FOR UPDATE", id).Error
+		// knowledge row as the stable per-document anchor. Fail closed if the
+		// row is absent: under READ COMMITTED, SELECT ... FOR UPDATE on a
+		// missing PK locks nothing and would silently drop serialization.
+		var locked struct {
+			ID string `gorm:"column:id"`
+		}
+		res := tx.Raw("SELECT id FROM knowledges WHERE id = ? FOR UPDATE", id).Scan(&locked)
+		if res.Error != nil {
+			return res.Error
+		}
+		if locked.ID == "" {
+			return fmt.Errorf("lock parse attempt: knowledge %s not found", id)
+		}
+		return nil
 	}
 	return tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(
         ? || 'knowledge_processing_spans'::regclass::oid::text || ':' || ?, 0))`,

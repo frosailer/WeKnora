@@ -183,16 +183,19 @@ func (s *DocumentProgressService) query(ctx context.Context, f DocumentProgressF
 	}
 	if search := strings.ToLower(strings.TrimSpace(f.Search)); search != "" {
 		pattern := "%" + escapeLikePattern(search) + "%"
-		// MySQL rejects the single-backslash ESCAPE literal under the default
-		// sql_mode (NO_BACKSLASH_ESCAPES off); its literal needs two backslashes.
-		escape := `ESCAPE '\'`
 		if dialect.IsMySQL(s.db) {
-			escape = `ESCAPE '\\'`
+			// Bind the escape character so the predicate is independent of
+			// NO_BACKSLASH_ESCAPES (a literal '\\' needs that mode off).
+			q = q.Where(
+				"LOWER(k.title) LIKE ? ESCAPE ? OR LOWER(k.file_name) LIKE ? ESCAPE ? "+
+					"OR LOWER(kb.name) LIKE ? ESCAPE ?",
+				pattern, `\`, pattern, `\`, pattern, `\`)
+		} else {
+			q = q.Where(
+				`LOWER(k.title) LIKE ? ESCAPE '\' OR LOWER(k.file_name) LIKE ? ESCAPE '\' `+
+					`OR LOWER(kb.name) LIKE ? ESCAPE '\'`,
+				pattern, pattern, pattern)
 		}
-		q = q.Where(
-			`LOWER(k.title) LIKE ? `+escape+` OR LOWER(k.file_name) LIKE ? `+escape+` `+
-				`OR LOWER(kb.name) LIKE ? `+escape,
-			pattern, pattern, pattern)
 	}
 	switch f.Status {
 	case "unfinished":

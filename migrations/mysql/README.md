@@ -56,7 +56,7 @@ python3 scripts/mysql/gen_mysql_baseline.py pg_schema.sql \
 ### 二轮静态检查修复（MySQL 方言加固）
 
 - **DSN 会话时区/自动提交**：`BuildMySQLGORMDSN` 与迁移 DSN 对每条连接下发 `time_zone='+00:00'` 与 `autocommit=1`，与 `loc=UTC` 对齐，避免 GoldenDB 服务端默认 +08:00 / 会话 autocommit 关闭导致 `DATETIME(6)` 与 `NOW()/CURRENT_TIMESTAMP` 混用错 8 小时或写入未提交；
-- **LIKE ESCAPE 字面量**：`chunk_image_assets.go`、`document_progress.go` 的 MySQL 分支使用 `ESCAPE '\\'`（MySQL 默认 sql_mode 下原 `ESCAPE '\'` 非法），其余 LIKE 均为 `ESCAPE ?` 绑定参数；
+- **LIKE ESCAPE 绑定参数**：`chunk_image_assets.go`、`document_progress.go` 的 MySQL 分支改用 `ESCAPE ?` 绑定反斜杠参数，不再依赖 `NO_BACKSLASH_ESCAPES` 关闭时的 `'\\'` 字面量；所有 LIKE 均为 `ESCAPE ?` 绑定参数；
 - **`mcp_metadata.SaveMetadata` 并发保护**：MySQL 不支持 `ON CONFLICT ... WHERE`，改为 `IF(VALUES(synced_at) >= mcp_metadata.synced_at, VALUES(col), col)`，旧刷新不会覆盖新刷新；
 - **`wikiPageRepository.DeleteFolder`**：MySQL 报 1093（子查询直接引用 UPDATE 目标表），MySQL 分支把子文件夹探测包成带 `LIMIT 1` 的派生表（强制物化、阻止 `derived_merge`，并把谓词下推到子查询）；
 - **非主键自增 `SeqID`**：GORM/MySQL 只回填主键自增；`CreateChunks` 与 `knowledgeTagRepository.Create` 插入后按主键回读 `seq_id`，FAQ/标签返回值不再为 0；
@@ -74,5 +74,23 @@ MySQL 容器按 GoldenDB 默认对齐：`--collation-server=utf8mb4_bin --lower-
 - PG 的 `wiki_source_attempt_fence` 触发器未移植，MySQL 走与 SQLite 相同的跳过路径（并发解析栅栏弱于 PG）。
 - 部分唯一索引用函数唯一索引 `IF(pred, col, NULL)` 保留语义；少数超长唯一键对长文本列使用 191 前缀（`memory_topic_stats.normalized_key`、`tenant_user_env_vars.principal_id/name`）；部分非唯一索引退化为普通索引，GIN/pg_trgm/表达式索引被跳过（仅影响性能）。
 - `gorm:"type:jsonb"` 的 struct tag 仅影响 AutoMigrate（未用于建表），运行时查询不受影响。
-- 未在真实 GoldenDB 6.1 实例上跑过（仅本地 MySQL 8.0 模拟默认值）；未配置真实 LLM/Embedding 模型，因此"解析→分块→Milvus 向量写入→检索"链路只验证到队列与错误回写，分块写入与向量检索需在配好 embedding 模型后再回归。
+- 真实 GoldenDB 6.1 方言实测见下文「GoldenDB 6.1 实测结果」（本地 MySQL 8.0 验证用于对齐默认值）；尚未在 GoldenDB 上跑完整迁移+应用冒烟（触发器迁移依赖下文 `log_bin_trust_function_creators` 前提）；未配置真实 LLM/Embedding 模型，因此"解析→分块→Milvus 向量写入→检索"链路只验证到队列与错误回写，分块写入与向量检索需在配好 embedding 模型后再回归。
 - 现有 Go 测试主要覆盖 PG/SQLite 双驱动，尚未补充 MySQL 变体。
+
+## GoldenDB 6.1 实测结果（zntmh_agent SP10 / zntmh_db SP9）
+
+已按方言确认清单在两套 GoldenDB 6.1 实例逐项实测，绝大多数能力与 MySQL 8.0 一致（表达式默认值、函数式唯一索引、CHECK、外键、JSON 函数、`JSON_TABLE`、`JSON_OVERLAPS`、`ROW_NUMBER()`、`FOR SHARE`、`FOR UPDATE SKIP LOCKED`、`GET_LOCK`、`DATETIME(6)` 微秒、`utf8mb4_bin` 等均通过），以下差异 / 约束必须在部署与开发中注意：
+
+- **建触发器是硬性前提**：GoldenDB 开启了 `log_bin=1`、`binlog_format=ROW`、`@@log_bin_trust_function_creators=0`，即使账号有 `TRIGGER` 权限，`CREATE TRIGGER` 仍报 `1419 You do not have the SUPER privilege and binary logging is enabled`；该变量是 GLOBAL，不能 `SET SESSION`。**上线前必须由 DBA 执行 `SET GLOBAL log_bin_trust_function_creators=1`**（GoldenDB 无等价开关）。若无法开通，只能令 `AUTO_MIGRATE=false` 手工执行 `000000_init` 并跳过 `000001_triggers`（`chunk_images` 画廊投影不会自动维护）。
+- **`RowsAffected` 语义**：GoldenDB（与 PG/SQLite 一致）对 `UPDATE`、`INSERT ... ON DUPLICATE KEY UPDATE` 返回**匹配行数**，而社区 MySQL 默认返回**变更行数**（如对已存在行做 `DoNothing` 恒等更新：GoldenDB 返回 1、MySQL 返回 0）。因此：
+  - DSN 已统一开启 `clientFoundRows=true`，确保 MySQL 8.0 开发/测试环境与 GoldenDB/PG/SQLite 的匹配行语义一致（仓库中 `wiki_recovery.go` 的 no-op `UPDATE` 行锁依赖 `RowsAffected == 1` 判存在）。
+  - 三处需要区分「插入成功 vs 重复冲突」的 `DoNothing`（`sandbox_allocation.go`、`message_suggestion.go`、`service/automation_scheduler.go`）通过 `dialect.InsertDoNothingClauses` 在 MySQL 分支改用 `INSERT IGNORE`（重复键返回 0，两套实例一致）；仅忽略 `Error` 的 `DoNothing` 调用点不受影响。
+  - 其余以 `RowsAffected == 0` 判断未命中的 `WHERE` 条件（如乐观锁 `WHERE version = ?`）在未命中时仍返回 0，不受影响。
+- **`FOR UPDATE` 紧跟派生表会被静默丢弃**：`FROM (SELECT ... ROW_NUMBER() ...) x ... FOR UPDATE [SKIP LOCKED]` 在 MySQL 8.0 与 GoldenDB 6.1 都不加任何锁（并发可重复领取）；当前 `task_queue.go` 采用的 `WHERE id IN (SELECT id FROM (...)) FOR UPDATE SKIP LOCKED` 形态经实测正确（并发 claim 零重叠）。**不要改写为 `FROM (派生表) ... FOR UPDATE`**，建议补并发 claim 集成测试。
+- **`ALTER TABLE ADD CONSTRAINT FOREIGN KEY` 不校验存量孤儿行**：GoldenDB 与 MySQL 1452 不同，可能直接成功；在已有数据的库上执行含新外键的迁移前需先做孤儿行检查（全新基线迁移无影响）。
+- **不要引入 `TIMESTAMP` 列**：基线全部为 `DATETIME(6)`；GoldenDB 的 `TIMESTAMP` 会随时区换算（实测 +8 位移），而 `DATETIME(6)` + 会话 `time_zone='+00:00'` 已对齐 UTC。
+- **`GET_LOCK('')` 报错**：GoldenDB 与 MySQL 8 均报 `3057 Incorrect user-level lock name`；迁移驱动必须传入 `DatabaseName` 生成非空锁名（已在 `migration.go` 修复）。
+- **锁等待与死锁**：`innodb_lock_wait_timeout` 默认 8 秒（非 50 秒），`innodb_deadlock_detect=ON`；1205（锁等待超时）与 MySQL 一致，1213 死锁分支（`internal/common/db_retry.go`）暂未实测。
+- **迁移包体与分隔符**：`max_allowed_packet=16M`，当前 `000000_init.up.sql` 约 81 KB，单次多语句执行无压力；`CREATE TRIGGER ... BEGIN ...; ...; END` 的服务端多语句拆分需在开通 `log_bin_trust_function_creators` 后端到端复验（触发器体内语句已逐条实测通过）。
+- **账号权限**：应用/迁移账号具备建表、索引、外键、CHECK、视图、存储过程、`GET_LOCK`，但无 SUPER、`SET GLOBAL`、`CREATE ROLE`、`SELECT INTO OUTFILE`、`LOAD DATA INFILE`、`CREATE EVENT`、`SHOW BINARY LOGS`、`performance_schema`/`sys` 权限，运维监控不要依赖受限视图。
+- **版本与客户端**：`SELECT VERSION()` 返回 `8.9.99`（以 `8.` 开头，GORM MySQL 分支不会误判为 5.7，可考虑 `SkipInitializeWithVersion: true` 省一次往返）；认证为 `mysql_native_password`、`require_secure_transport=0`（TLS 非强制）。旁路 Java/运维工具不要使用 MySQL 8.4+/9.x 客户端/驱动（默认禁用 `mysql_native_password`）。

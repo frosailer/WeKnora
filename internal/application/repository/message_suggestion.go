@@ -8,7 +8,6 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 type messageSuggestionRepository struct {
@@ -68,7 +67,7 @@ func (r *messageSuggestionRepository) AcquireGeneration(
 	candidate.Questions = types.SuggestionItems{}
 
 	result := r.db.WithContext(ctx).
-		Clauses(clause.OnConflict{DoNothing: true}).
+		Clauses(insertDoNothing(r.db, nil)...).
 		Create(candidate)
 	if result.Error != nil {
 		return nil, false, result.Error

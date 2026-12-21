@@ -338,6 +338,14 @@ func (r *taskPendingOpsRepository) claimBatch(
 			// claim. Recheck eligibility on the locked row itself. A concurrent
 			// claim can commit between the anchor scan and the lock, in which
 			// case the old ID alone would still match and consume a LIMIT slot.
+			//
+			// WARNING: MySQL 8.0 and GoldenDB 6.1 silently DROP the locking
+			// clause when FOR UPDATE directly follows a derived table
+			// (FROM (SELECT ...) x ... FOR UPDATE locks nothing, even without
+			// SKIP LOCKED). Keep the outer target table +
+			// "WHERE id IN (SELECT id FROM (...)) FOR UPDATE SKIP LOCKED" shape;
+			// adding an integration test that asserts concurrent claims do not
+			// overlap is recommended.
 			const anchorSQL = `
 SELECT dedup_key FROM task_pending_ops
 WHERE (claimed_at IS NULL OR claimed_at < ?) AND id IN (

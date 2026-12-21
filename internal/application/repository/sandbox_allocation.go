@@ -77,9 +77,7 @@ func InsertSandboxAssignmentTx(
 			return false, err
 		}
 	}
-	res := tx.Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "session_id"}}, DoNothing: true,
-	}).Create(a)
+	res := tx.Clauses(insertDoNothing(tx, []clause.Column{{Name: "session_id"}})...).Create(a)
 	if res.Error != nil {
 		return false, res.Error
 	}

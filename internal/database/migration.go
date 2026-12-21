@@ -34,7 +34,7 @@ func isMySQLMigrateDSN(dsn string) bool {
 // it in golang-migrate's mysql driver. multiStatements is forced on because
 // baseline schema files contain many statements per file.
 func openMySQLMigrateDriver(dsn string) (migratedb.Driver, error) {
-	_, connDSN, err := MySQLConfigFromMigrateURL(dsn)
+	cfg, connDSN, err := MySQLConfigFromMigrateURL(dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +48,12 @@ func openMySQLMigrateDriver(dsn string) (migratedb.Driver, error) {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("failed to acquire mysql connection for migration: %w", err)
 	}
-	mx, err := mysqlmigrate.WithConnection(ctx, conn, &mysqlmigrate.Config{})
+	// DatabaseName feeds GenerateAdvisoryLockId (GET_LOCK name). GoldenDB and
+	// MySQL 8 reject an empty lock name (Error 3057), and a shared empty name
+	// would serialize unrelated schemas on the same instance.
+	mx, err := mysqlmigrate.WithConnection(ctx, conn, &mysqlmigrate.Config{
+		DatabaseName: cfg.DBName,
+	})
 	if err != nil {
 		_ = conn.Close()
 		_ = sqlDB.Close()
