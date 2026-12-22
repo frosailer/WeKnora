@@ -449,6 +449,7 @@ func (r *knowledgeRepository) SaveAttemptSummary(
 				return err
 			}
 		}
+		updatedChunkIDs := make([]string, 0, len(updates))
 		for _, c := range updates {
 			// Save would insert a missing chunk, reviving a retired summary.
 			res := tx.Model(&types.Chunk{}).
@@ -465,6 +466,10 @@ func (r *knowledgeRepository) SaveAttemptSummary(
 			if res.RowsAffected != 1 {
 				return errors.New("summary chunk changed during refresh")
 			}
+			updatedChunkIDs = append(updatedChunkIDs, c.ID)
+		}
+		if err := chunkImagesPatch(tx, k.TenantID, updatedChunkIDs); err != nil {
+			return err
 		}
 		saved = true
 		return nil

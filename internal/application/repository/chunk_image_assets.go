@@ -9,8 +9,10 @@ import (
 )
 
 // ListImageAssets returns one page of a knowledge base's images from
-// chunk_images, the projection of chunks.image_info that database triggers
-// maintain (migrations versioned/000113, sqlite/000032). An image copied onto
+// chunk_images, the projection of chunks.image_info. PostgreSQL and SQLite
+// maintain it with database triggers (migrations versioned/000113,
+// sqlite/000032); MySQL/GoldenDB cannot create triggers and maintain it in
+// the chunk write paths instead (chunk_images_projection.go). An image copied onto
 // several chunks is listed once, as the copy no other copy beats (see
 // winnerClause), which an index probe per candidate row decides. A plain
 // listing therefore reads the page off the listing index and stops; filters

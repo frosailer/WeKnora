@@ -13,6 +13,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var ErrChunkRevisionConflict = errors.New("chunk revision conflict")
@@ -99,9 +100,11 @@ func (r *chunkRepository) CreateChunks(ctx context.Context, chunks []*types.Chun
 			// MySQL returns LastInsertId only for a primary-key auto-increment;
 			// SeqID is a secondary AUTO_INCREMENT column, so reload it by id
 			// inside the same transaction (GORM Postgres gets it via RETURNING).
-			return backfillChunkSeqIDs(tx, chunks)
+			if err := backfillChunkSeqIDs(tx, chunks); err != nil {
+				return err
+			}
 		}
-		return nil
+		return chunkImagesReplaceByTenant(tx, chunks)
 	})
 }
 
@@ -504,7 +507,12 @@ func (r *chunkRepository) ListChunksByParentIDsOnly(
 // except SeqID (auto-increment, must not be overwritten).
 // Make sure the chunk object is complete (e.g., fetched from DB) before calling this method.
 func (r *chunkRepository) UpdateChunk(ctx context.Context, chunk *types.Chunk) error {
-	return r.db.WithContext(ctx).Omit("SeqID").Save(chunk).Error
+	return withChunkImagesTx(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		if err := tx.Omit("SeqID").Save(chunk).Error; err != nil {
+			return err
+		}
+		return chunkImagesReplace(tx, chunk.TenantID, []string{chunk.ID})
+	})
 }
 
 func (r *chunkRepository) CreateChunkRevision(ctx context.Context, revision *types.ChunkRevision) error {
@@ -516,8 +524,11 @@ func (r *chunkRepository) SaveChunkRevision(
 ) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		imageText := chunk.ChunkType == types.ChunkTypeImageOCR || chunk.ChunkType == types.ChunkTypeImageCaption
+		var copyIDs []string
 		if imageText {
-			if err := syncEditedImageCopies(tx, chunk, expectedRevision); err != nil {
+			var err error
+			copyIDs, err = syncEditedImageCopies(tx, chunk, expectedRevision)
+			if err != nil {
 				return err
 			}
 		}
@@ -544,6 +555,17 @@ func (r *chunkRepository) SaveChunkRevision(
 		}
 		if result.RowsAffected != 1 {
 			return ErrChunkRevisionConflict
+		}
+		if imageText {
+			// image_info changed on the edited chunk and on every copy it
+			// rewrote; rebuild their projection rows.
+			if err := chunkImagesReplace(tx, chunk.TenantID, append(copyIDs, chunk.ID)); err != nil {
+				return err
+			}
+		} else if err := chunkImagesPatch(tx, chunk.TenantID, []string{chunk.ID}); err != nil {
+			// Text chunks can carry image_info too; their images are
+			// unchanged, only the copied columns need a patch.
+			return err
 		}
 		return tx.Create(revision).Error
 	})
@@ -580,7 +602,7 @@ func (r *chunkRepository) SaveChunks(ctx context.Context, chunks []*types.Chunk)
 				return err
 			}
 		}
-		return nil
+		return chunkImagesReplaceByTenant(tx, chunks)
 	})
 }
 
@@ -630,7 +652,9 @@ func (r *chunkRepository) UpdateChunks(ctx context.Context, chunks []*types.Chun
 				return err
 			}
 		}
-		return nil
+		// This method cannot change image_info or scope columns; only the
+		// copied is_enabled/status/updated_at need a patch.
+		return chunkImagesPatchByTenant(tx, chunks)
 	})
 }
 
@@ -721,13 +745,21 @@ func (r *chunkRepository) UpdateChunkFieldsByIDs(
 				return err
 			}
 		}
-		return nil
+		if chunkFieldsRequireImageReplace(fields) {
+			return chunkImagesReplace(tx, tenantID, ids)
+		}
+		return chunkImagesPatch(tx, tenantID, ids)
 	})
 }
 
 // DeleteChunk deletes a chunk by its ID
 func (r *chunkRepository) DeleteChunk(ctx context.Context, tenantID uint64, id string) error {
-	return r.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).Delete(&types.Chunk{}).Error
+	return withChunkImagesTx(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		if err := tx.Where("tenant_id = ? AND id = ?", tenantID, id).Delete(&types.Chunk{}).Error; err != nil {
+			return err
+		}
+		return chunkImagesDelete(tx, tenantID, []string{id})
+	})
 }
 
 // DeleteChunks deletes chunks by IDs in batch.
@@ -742,7 +774,46 @@ func (r *chunkRepository) DeleteChunks(ctx context.Context, tenantID uint64, ids
 		if end > len(ids) {
 			end = len(ids)
 		}
-		if err := r.db.WithContext(ctx).Where("tenant_id = ? AND id IN ?", tenantID, ids[i:end]).Delete(&types.Chunk{}).Error; err != nil {
+		batch := ids[i:end]
+		if err := withChunkImagesTx(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+			if err := tx.Where("tenant_id = ? AND id IN ?", tenantID, batch).Delete(&types.Chunk{}).Error; err != nil {
+				return err
+			}
+			return chunkImagesDelete(tx, tenantID, batch)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// lockChunkIDs selects and row-locks the chunk IDs matching where. Write paths
+// that need both the affected IDs (for projection maintenance and index sync)
+// and the chunk update/delete lock the rows first and then touch exactly those
+// IDs, so a concurrent insert or retag cannot make the chunk set and the
+// projection set diverge.
+func lockChunkIDs(tx *gorm.DB, unscoped bool, where string, args ...any) ([]string, error) {
+	query := tx
+	if unscoped {
+		query = query.Unscoped()
+	}
+	var ids []string
+	err := query.Model(&types.Chunk{}).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where(where, args...).
+		Pluck("id", &ids).Error
+	return ids, err
+}
+
+// deleteChunksByIDs soft-deletes the given chunks in placeholder-sized batches.
+func deleteChunksByIDs(tx *gorm.DB, tenantID uint64, ids []string) error {
+	for start := 0; start < len(ids); start += updateByIDsBatchSize {
+		end := start + updateByIDsBatchSize
+		if end > len(ids) {
+			end = len(ids)
+		}
+		if err := tx.Where("tenant_id = ? AND id IN ?", tenantID, ids[start:end]).
+			Delete(&types.Chunk{}).Error; err != nil {
 			return err
 		}
 	}
@@ -753,9 +824,27 @@ func (r *chunkRepository) DeleteChunks(ctx context.Context, tenantID uint64, ids
 // The rows remain available for recovery until a later successful replacement
 // proves that a newer chunk with the same document position is now active.
 func (r *chunkRepository) DeleteChunksByKnowledgeID(ctx context.Context, tenantID uint64, knowledgeID string) error {
-	return r.db.WithContext(ctx).Where(
-		"tenant_id = ? AND knowledge_id = ?", tenantID, knowledgeID,
-	).Delete(&types.Chunk{}).Error
+	if !dialect.IsMySQL(r.db) {
+		return r.db.WithContext(ctx).Where(
+			"tenant_id = ? AND knowledge_id = ?", tenantID, knowledgeID,
+		).Delete(&types.Chunk{}).Error
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Lock every chunk of the knowledge (including soft-deleted rows that
+		// may still carry a stale projection) and delete both tables by the
+		// captured ID set instead of a scope predicate.
+		ids, err := lockChunkIDs(tx, true, "tenant_id = ? AND knowledge_id = ?", tenantID, knowledgeID)
+		if err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		if err := deleteChunksByIDs(tx, tenantID, ids); err != nil {
+			return err
+		}
+		return chunkImagesDelete(tx, tenantID, ids)
+	})
 }
 
 // PurgeSupersededChunksByKnowledgeID permanently removes only soft-deleted
@@ -766,9 +855,10 @@ func (r *chunkRepository) DeleteChunksByKnowledgeID(ctx context.Context, tenantI
 // supersedes it.
 //
 // The revision snapshots belong to the obsolete chunk ID and are removed in
-// the same transaction. SQLite's chunk_images projection is maintained by its
-// existing DELETE trigger; other stores have already removed their indexes
-// before this method is called.
+// the same transaction. chunk_images rows are deleted explicitly (MySQL has
+// no triggers and maintains the projection in the repository; SQLite and
+// PostgreSQL triggers fire on the hard delete as well); other stores have
+// already removed their indexes before this method is called.
 func (r *chunkRepository) PurgeSupersededChunksByKnowledgeID(
 	ctx context.Context, tenantID uint64, knowledgeID string,
 ) (int64, error) {
@@ -808,7 +898,7 @@ func (r *chunkRepository) PurgeSupersededChunksByKnowledgeID(
 			return result.Error
 		}
 		purged = result.RowsAffected
-		return nil
+		return chunkImagesDelete(tx, tenantID, chunkIDs)
 	})
 	return purged, err
 }
@@ -829,16 +919,59 @@ func (r *chunkRepository) ListImageInfoByKnowledgeIDs(
 
 // DeleteByKnowledgeList deletes all chunks for a knowledge list
 func (r *chunkRepository) DeleteByKnowledgeList(ctx context.Context, tenantID uint64, knowledgeIDs []string) error {
-	return r.db.WithContext(ctx).Where(
-		"tenant_id = ? AND knowledge_id in ?", tenantID, knowledgeIDs,
-	).Delete(&types.Chunk{}).Error
+	if !dialect.IsMySQL(r.db) {
+		return r.db.WithContext(ctx).Where(
+			"tenant_id = ? AND knowledge_id in ?", tenantID, knowledgeIDs,
+		).Delete(&types.Chunk{}).Error
+	}
+	if len(knowledgeIDs) == 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		ids, err := lockChunkIDs(tx, true, "tenant_id = ? AND knowledge_id IN ?", tenantID, knowledgeIDs)
+		if err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		if err := deleteChunksByIDs(tx, tenantID, ids); err != nil {
+			return err
+		}
+		return chunkImagesDelete(tx, tenantID, ids)
+	})
 }
 
 // MoveChunksByKnowledgeID updates knowledge_base_id for all chunks of a knowledge item
 func (r *chunkRepository) MoveChunksByKnowledgeID(ctx context.Context, tenantID uint64, knowledgeID string, targetKBID string) error {
-	return r.db.WithContext(ctx).Model(&types.Chunk{}).
-		Where("tenant_id = ? AND knowledge_id = ?", tenantID, knowledgeID).
-		Updates(map[string]any{"knowledge_base_id": targetKBID, "tag_id": ""}).Error
+	if !dialect.IsMySQL(r.db) {
+		return r.db.WithContext(ctx).Model(&types.Chunk{}).
+			Where("tenant_id = ? AND knowledge_id = ?", tenantID, knowledgeID).
+			Updates(map[string]any{"knowledge_base_id": targetKBID, "tag_id": ""}).Error
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		ids, err := lockChunkIDs(tx, false, "tenant_id = ? AND knowledge_id = ?", tenantID, knowledgeID)
+		if err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		for start := 0; start < len(ids); start += updateByIDsBatchSize {
+			end := start + updateByIDsBatchSize
+			if end > len(ids) {
+				end = len(ids)
+			}
+			if err := tx.Model(&types.Chunk{}).
+				Where("tenant_id = ? AND id IN ?", tenantID, ids[start:end]).
+				Updates(map[string]any{"knowledge_base_id": targetKBID, "tag_id": ""}).Error; err != nil {
+				return err
+			}
+		}
+		// GORM bumps updated_at on map updates and the projection copies the
+		// knowledge_base_id scope column, so rebuild rather than patch one column.
+		return chunkImagesReplace(tx, tenantID, ids)
+	})
 }
 
 // DeleteChunksByTagID deletes all chunks with the specified tag ID
@@ -879,7 +1012,12 @@ func (r *chunkRepository) DeleteChunksByTagID(ctx context.Context, tenantID uint
 		}
 		batch := toDelete[i:end]
 
-		if err := r.db.WithContext(ctx).Where("id IN ?", batch).Delete(&types.Chunk{}).Error; err != nil {
+		if err := withChunkImagesTx(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+			if err := tx.Where("id IN ?", batch).Delete(&types.Chunk{}).Error; err != nil {
+				return err
+			}
+			return chunkImagesDelete(tx, tenantID, batch)
+		}); err != nil {
 			// Return already planned deletions up to this point for index cleanup
 			return toDelete[:i], err
 		}
@@ -908,17 +1046,44 @@ func (r *chunkRepository) DeleteUnindexedChunks(
 	knowledgeID string,
 ) ([]*types.Chunk, error) {
 	var chunks []*types.Chunk
-	if err := r.db.WithContext(ctx).
-		Where("tenant_id = ? AND knowledge_id = ? AND status = ?", tenantID, knowledgeID, types.ChunkStatusStored).
-		Find(&chunks).Error; err != nil {
-		return nil, err
-	}
-	if len(chunks) > 0 {
+	if !dialect.IsMySQL(r.db) {
 		if err := r.db.WithContext(ctx).
 			Where("tenant_id = ? AND knowledge_id = ? AND status = ?", tenantID, knowledgeID, types.ChunkStatusStored).
-			Delete(&types.Chunk{}).Error; err != nil {
+			Find(&chunks).Error; err != nil {
 			return nil, err
 		}
+		if len(chunks) > 0 {
+			if err := r.db.WithContext(ctx).
+				Where("tenant_id = ? AND knowledge_id = ? AND status = ?", tenantID, knowledgeID, types.ChunkStatusStored).
+				Delete(&types.Chunk{}).Error; err != nil {
+				return nil, err
+			}
+		}
+		return chunks, nil
+	}
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Read and delete inside one transaction with the same locked row set,
+		// so the returned chunks are exactly the rows removed and projected.
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("tenant_id = ? AND knowledge_id = ? AND status = ?",
+				tenantID, knowledgeID, types.ChunkStatusStored).
+			Find(&chunks).Error; err != nil {
+			return err
+		}
+		if len(chunks) == 0 {
+			return nil
+		}
+		ids := make([]string, 0, len(chunks))
+		for _, chunk := range chunks {
+			ids = append(ids, chunk.ID)
+		}
+		if err := deleteChunksByIDs(tx, tenantID, ids); err != nil {
+			return err
+		}
+		return chunkImagesDelete(tx, tenantID, ids)
+	})
+	if err != nil {
+		return nil, err
 	}
 	return chunks, nil
 }
@@ -1191,7 +1356,13 @@ func (r *chunkRepository) UpdateChunkFlagsBatch(
 		args = append(args, id)
 	}
 
-	return r.db.WithContext(ctx).Exec(sql, args...).Error
+	return withChunkImagesTx(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		if err := tx.Exec(sql, args...).Error; err != nil {
+			return err
+		}
+		// flags are not projected, but updated_at is (it orders image copies).
+		return chunkImagesPatch(tx, tenantID, allIDs)
+	})
 }
 
 // UpdateChunkFieldsByTagID updates fields for all chunks with the specified tag ID.
@@ -1213,61 +1384,85 @@ func (r *chunkRepository) UpdateChunkFieldsByTagID(
 	}
 	// Return every affected entry, including tag-only and flag-only changes.
 	// Callers use these IDs for index synchronization and subsequent patches.
+	applyFilters := func(db *gorm.DB) *gorm.DB {
+		q := db.Model(&types.Chunk{}).
+			Where("tenant_id = ? AND knowledge_base_id = ? AND chunk_type = ?",
+				tenantID, kbID, types.ChunkTypeFAQ)
+		if tagID != "" {
+			q = q.Where("tag_id = ?", tagID)
+		}
+		if len(excludeIDs) > 0 {
+			q = q.Where("id NOT IN ?", excludeIDs)
+		}
+		return q
+	}
+	buildUpdates := func() map[string]interface{} {
+		updates := map[string]interface{}{
+			"updated_at": time.Now().UTC(),
+		}
+		if isEnabled != nil {
+			updates["is_enabled"] = *isEnabled
+		}
+		if newTagID != nil {
+			updates["tag_id"] = *newTagID
+		}
+		if setFlags != 0 || clearFlags != 0 {
+			flagsExpr := "flags"
+			if setFlags != 0 {
+				flagsExpr = fmt.Sprintf("(%s | %d)", flagsExpr, int(setFlags))
+			}
+			if clearFlags != 0 {
+				flagsExpr = fmt.Sprintf("(%s & ~%d)", flagsExpr, int(clearFlags))
+			}
+			updates["flags"] = gorm.Expr(flagsExpr)
+		}
+		return updates
+	}
+
+	if !dialect.IsMySQL(r.db) {
+		// Other dialects maintain chunk_images with triggers; keep the original
+		// single Pluck + predicate UPDATE without locking the whole tag.
+		var affectedIDs []string
+		if err := applyFilters(r.db.WithContext(ctx)).Pluck("id", &affectedIDs).Error; err != nil {
+			return nil, err
+		}
+		if err := applyFilters(r.db.WithContext(ctx)).Updates(buildUpdates()).Error; err != nil {
+			return nil, err
+		}
+		return affectedIDs, nil
+	}
+
 	var affectedIDs []string
-	selection := r.db.WithContext(ctx).Model(&types.Chunk{}).
-		Where("tenant_id = ? AND knowledge_base_id = ? AND chunk_type = ?", tenantID, kbID, types.ChunkTypeFAQ)
-	if tagID != "" {
-		selection = selection.Where("tag_id = ?", tagID)
-	}
-	if len(excludeIDs) > 0 {
-		selection = selection.Where("id NOT IN ?", excludeIDs)
-	}
-	if err := selection.Pluck("id", &affectedIDs).Error; err != nil {
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Lock the matching rows and update exactly these IDs, so the returned
+		// ID set (used for index sync and projection patching) matches the rows
+		// that were actually updated even under concurrent inserts/retags.
+		if err := applyFilters(tx).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Pluck("id", &affectedIDs).Error; err != nil {
+			return err
+		}
+		if len(affectedIDs) == 0 {
+			return nil
+		}
+		updates := buildUpdates()
+		for start := 0; start < len(affectedIDs); start += updateByIDsBatchSize {
+			end := start + updateByIDsBatchSize
+			if end > len(affectedIDs) {
+				end = len(affectedIDs)
+			}
+			if err := tx.Model(&types.Chunk{}).
+				Where("tenant_id = ? AND id IN ?", tenantID, affectedIDs[start:end]).
+				Updates(updates).Error; err != nil {
+				return err
+			}
+		}
+		// is_enabled and updated_at are projected; image_info and scope are not touched.
+		return chunkImagesPatch(tx, tenantID, affectedIDs)
+	})
+	if err != nil {
 		return nil, err
 	}
-
-	// Build update query
-	updates := map[string]interface{}{
-		"updated_at": time.Now().UTC(),
-	}
-
-	if isEnabled != nil {
-		updates["is_enabled"] = *isEnabled
-	}
-
-	// Handle newTagID update
-	if newTagID != nil {
-		updates["tag_id"] = *newTagID
-	}
-
-	query := r.db.WithContext(ctx).Model(&types.Chunk{}).
-		Where("tenant_id = ? AND knowledge_base_id = ? AND chunk_type = ?",
-			tenantID, kbID, types.ChunkTypeFAQ)
-
-	if tagID != "" {
-		query = query.Where("tag_id = ?", tagID)
-	}
-
-	if len(excludeIDs) > 0 {
-		query = query.Where("id NOT IN ?", excludeIDs)
-	}
-
-	// Handle flags update
-	if setFlags != 0 || clearFlags != 0 {
-		flagsExpr := "flags"
-		if setFlags != 0 {
-			flagsExpr = fmt.Sprintf("(%s | %d)", flagsExpr, int(setFlags))
-		}
-		if clearFlags != 0 {
-			flagsExpr = fmt.Sprintf("(%s & ~%d)", flagsExpr, int(clearFlags))
-		}
-		updates["flags"] = r.db.Raw(flagsExpr)
-	}
-
-	if err := query.Updates(updates).Error; err != nil {
-		return nil, err
-	}
-
 	return affectedIDs, nil
 }
 

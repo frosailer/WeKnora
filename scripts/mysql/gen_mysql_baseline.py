@@ -15,7 +15,8 @@ Conversions applied:
   - serial/sequence-backed columns -> AUTO_INCREMENT (keyed)
   - timestamp with time zone -> DATETIME(6), boolean -> TINYINT(1), text -> LONGTEXT,
     bytea -> LONGBLOB, uuid_generate_v4() -> (UUID())
-  - no extensions / functions / triggers (triggers live in 000001_triggers.up.sql)
+  - no extensions / functions / triggers (MySQL migrations create no triggers;
+    chunk_images is maintained by the application)
   - pgvector columns (vector/halfvec/hnsw) are dropped
   - partial unique indexes -> functional unique index with IF(pred, col, NULL)
   - partial non-unique indexes -> plain index (predicate dropped)

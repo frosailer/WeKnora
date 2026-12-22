@@ -183,13 +183,13 @@ docs/customization/
 
 **数据库与向量库（ZS-34）**
 
-- `migrations/mysql/000000_init.{up,down}.sql`、`000001_triggers.{up,down}.sql`、`README.md`（MySQL/GoldenDB 基线 schema、`chunk_images`/`mcp_services` 触发器含 JSON NULL 防护、生成方式、限制与 GoldenDB 6.1 实测结果）
+- `migrations/mysql/000000_init.{up,down}.sql`、`README.md`（MySQL/GoldenDB 基线 schema、无触发器设计：`chunk_images` 投影由 `internal/application/repository/chunk_images_projection.go` 在写事务内维护、`mcp_services.updated_at` 由仓储显式写入，生成方式、限制与 GoldenDB 6.1 实测结果）
 - `migrations/embed.go`（`MySQLFS`）
 - `scripts/mysql/gen_mysql_baseline.py`（从 PG 最终 schema 的 `pg_dump` 生成 MySQL 基线）
 - `internal/database/dialect/dialect.go`、`internal/database/dialect.go`、`internal/database/dsn.go`、`internal/database/migration.go`（`MySQL`/`IsMySQL`、`InsertDoNothingClauses`、MySQL DSN 与会话参数/`clientFoundRows`/`loc=UTC`+`time_zone='+00:00'`+`autocommit=1`、golang-migrate MySQL 驱动与 `DatabaseName` 锁名/版本查询）
 - `internal/container/container.go`（`DB_DRIVER=mysql` 分支、dialector 断言、`resolveStorageProviderPending` MySQL 取值）
 - `internal/application/repository/sql_dialect.go`（JSON 取值、大小写不敏感 LIKE、随机排序、`InsertDoNothingClauses` 包装）
-- 仓储层方言改写：`chunk.go`、`knowledge.go`、`model_usage.go`、`organization.go`、`session.go`、`user.go`、`mcp_metadata.go`、`wiki_recovery.go`、`wiki_page.go`、`wiki_page_links.go`、`image_source_order.go`、`chunk_image_assets.go`、`temporary_document.go`、`task_queue.go`、`knowledge_span_repo.go`、`mcp_tool_approval_repository.go`、`system_setting.go`、`attachment_descriptions.go`、`knowledge_publication.go`、`sandbox_allocation.go`、`message_suggestion.go`、`tag.go`、`wiki_ingest_progress.go`
+- 仓储层方言改写：`chunk.go`、`chunk_image_edit.go`、`chunk_images_projection.go`（MySQL 无触发器，应用层维护 `chunk_images` 投影）、`knowledge.go`、`model_usage.go`、`organization.go`、`session.go`、`user.go`、`mcp_metadata.go`、`wiki_recovery.go`、`wiki_page.go`、`wiki_page_links.go`、`image_source_order.go`、`chunk_image_assets.go`、`temporary_document.go`、`task_queue.go`、`knowledge_span_repo.go`、`mcp_tool_approval_repository.go`、`system_setting.go`、`attachment_descriptions.go`、`knowledge_publication.go`、`sandbox_allocation.go`、`message_suggestion.go`、`tag.go`、`wiki_ingest_progress.go`
 - `internal/application/service/document_progress.go`、`storagebackend.go`、`vectorstore.go`、`automation_scheduler.go`（锁与 SQL 兼容、DoNothing 插入语义）
 - `go.mod` / `go.sum`、`.gitattributes`（`gorm.io/driver/mysql`；`go.mod/go.sum` 固定 LF）
 
@@ -279,4 +279,4 @@ go build ./...
 - [ ] `docs/customization/changes.md` 中对应条目状态改为「已实施」
 - [ ] （ZS-34）`DB_DRIVER=mysql` 时应用健康启动，迁移到最新版本；`GET /api/v1/vector-stores` 返回 `__env_milvus__`（Milvus）
 - [ ] （ZS-34）MySQL 下注册/登录、知识库创建、系统设置、Wiki 页面/搜索/链接、图库列表、上传入队正常；限制见 `migrations/mysql/README.md`
-- [ ] （ZS-34）GoldenDB 6.1：DBA 已执行 `SET GLOBAL log_bin_trust_function_creators=1`（触发器迁移前提）、账号权限满足要求；关注 `clientFoundRows` 与 `RowsAffected` 语义、迁移锁名非空、应用日志无 1093/3057/1205 等方言错误
+- [ ] （ZS-34）GoldenDB 6.1：无需 DBA 开启 `log_bin_trust_function_creators`（迁移不建触发器）；关注 `clientFoundRows` 与 `RowsAffected` 语义、迁移锁名非空、应用日志无 1093/3057/1205 等方言错误；图库投影 `chunk_images` 由应用层维护（上传/启停/编辑/删除/移动后与 `chunks.image_info` 一致）
