@@ -87,7 +87,20 @@ MCP 管理页支持按服务名称和卡片显示的用途说明搜索。搜索�
 | 检索与阅读 | `list_knowledge_bases`、`search_knowledge`、`grep_chunks`、`list_documents`、`read_document` | 知识库参数同时接受 ID 或名称；`search_knowledge` 用 `mode`（hybrid / semantic / keyword）选择检索方式并可设 `limit`（默认 10，上限 30）；`grep_chunks` 保持大小写不敏感的正则语义：从模式里提取字面词作为关键词索引的检索词（没有关键词索引的库改用语义索引取候选），再逐条用正则校验，返回的分块都匹配该模式；不含任何字面词的模式（如 `^\d+$`）会被拒绝；`read_document` 无 `query` 时按 `offset` / `limit` 翻页；传入 `query` 时按空白分词，不区分大小写，同一分块必须包含所有词，顺序不限 |
 | 问答 | `ask` | 只运行端点配置的默认 Agent（客户端不能自选 Agent；未配置时使用内置快速问答），服务端自动建会话，返回带引用的完整回答和 `session_id`，续聊时传回即可；不开启联网搜索 |
 | Wiki | `wiki_search`、`wiki_read_page`、`wiki_index` | 只对开启了 Wiki 的知识库生效；`wiki_search` 的 `query` 保持原有的正则语义（大小写不敏感），不是合法正则的文本按字面匹配；`regex=false` 强制字面匹配，`regex=true` 要求合法正则 |
-| 写入 | `add_document`、`update_document`、`delete_document` | 默认关闭；支持 Markdown 文本或 URL 导入 |
+| 写入 | `add_document`、`prepare_document_upload`、`update_document`、`delete_document` | 默认关闭；`add_document` 支持 Markdown 文本、网页 URL 或文件 URL；`prepare_document_upload` 用于本地文件：先取一次性上传地址和上传令牌，再用该令牌 `PUT` 文件字节（也支持 multipart 的 `file` 字段），上传完成后自动创建文档并异步索引；上传令牌由工具返回，客户端无需读取 MCP 端点令牌，也无需另配 API Key |
+
+导入本地文件（PDF、DOCX、XLSX、PPTX、EPUB、图片、音频等）时，客户端只需配置一次 MCP Server：
+
+```text
+1. 调用 prepare_document_upload，传入 knowledge_base_id 和 file_name（可带相对目录，如 reports/q3.pdf，目录会保留在知识库文件夹结构中）
+2. 用返回的 upload_url 和 upload_token 发送文件字节：
+   curl -X PUT --data-binary @q3.pdf \
+        -H "Authorization: Bearer <upload_token>" \
+        <upload_url>
+3. 上传接口返回新建文档；解析和索引异步进行
+```
+
+上传地址位于同一 MCP 端点前缀 `/mcp/<endpoint_id>/uploads/<upload_id>`，由工具返回的一次性上传令牌鉴权（不依赖 MCP 端点令牌，客户端无需接触端点配置里的 Bearer token）；上传令牌也可通过 `X-Upload-Token` 请求头传递。会话一次性使用、15 分钟过期，文件仍受 `MAX_FILE_SIZE_MB`（默认 50MB）、支持的文件类型、知识库范围和存储配额约束；文件最终保存到该知识库配置的存储后端。
 
 `search_knowledge` 可通过可选的 `knowledge_ids` 字符串数组限定文档范围，三种 `mode` 均支持。先用 `list_documents` 或搜索结果取得真实文档 ID，再传入这些 ID；文档过滤在召回和候选数截断之前生效，同库其他文档不会参与此次检索。省略该参数时沿用整库检索。传入时数组必须非空，且不能包含空白 ID；ID 两端空白会被去除，重复 ID 自动去重。
 

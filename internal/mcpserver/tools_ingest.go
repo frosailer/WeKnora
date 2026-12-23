@@ -12,7 +12,7 @@ import (
 func addDocumentTool() mcp.Tool {
 	return mcp.NewTool(types.MCPEndpointToolAddDocument,
 		mcp.WithDescription("Add a document to a knowledge base from Markdown text or from a URL. Text documents "+
-			"are stored as editable Markdown pages; URLs are fetched and parsed asynchronously. Returns the new "+
+			"are stored as editable Markdown pages; URLs are fetched and parsed asynchronously. For a local file, use prepare_document_upload instead. Returns the new "+
 			"document id."),
 		mcp.WithString("knowledge_base_id", mcp.Required(), mcp.Description("Knowledge base id or exact name")),
 		mcp.WithString("title", mcp.Required(), mcp.Description("Document title")),

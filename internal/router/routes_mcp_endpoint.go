@@ -45,4 +45,10 @@ func RegisterMCPServerRoutes(
 	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
 		r.Handle(method, handler.MCPEndpointPath+":endpoint_id", auth, h)
 	}
+	// Local file import: prepare_document_upload returns a one-time upload URL
+	// plus a capability upload_token. The upload route authenticates that token
+	// itself rather than the MCP endpoint bearer token, because MCP harnesses
+	// keep the endpoint token in their own configuration and never expose it to
+	// the model or its shell. No second API service or API key is needed.
+	r.PUT(handler.MCPEndpointPath+":endpoint_id/uploads/:upload_id", srv.UploadHandler())
 }

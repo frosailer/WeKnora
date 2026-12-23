@@ -1,4 +1,4 @@
-# 变更明细（ZS-01 ~ ZS-34）
+# 变更明细（ZS-01 ~ ZS-35）
 
 > 说明：行号为**改动前**上游代码的大致位置，用于快速定位；上游升级后行号可能漂移，以「定位锚点」为准。
 > 条目结构以实际小节为准：目标、改动位置（或定位锚点）、行为与注意事项、风险 / 限制、回退方式。
@@ -30,6 +30,7 @@
 | 2026-12-15 | ZS-33 | 修复审批卡片「内置操作」判断失效（前端比较值 `WeKnora` → `ZSource`，对齐 ZS-25 后端）；前端控制台日志前缀 `[WeKnora]` → `[ZSource]`。 |
 | 2026-12-15 | 上游同步 | 合并 `upstream/main`（`e09481552`，v0.9.1）进 `dev-rebs`：7 个文件冲突已解决并重放全部定制，详见「上游同步记录（v0.9.1）」。 |
 | 2026-12-17 | ZS-34 | 数据库/向量库切换：新增 `DB_DRIVER=mysql` 接线与 MySQL 8.0 / GoldenDB 6.1 基线迁移（`migrations/mysql/`、`scripts/mysql/gen_mysql_baseline.py`）；仓储层 Postgres 方言全部改写为 MySQL 分支（Wiki/图库/任务队列/系统设置/审批 upsert 等）；向量库改用 Milvus（`RETRIEVE_DRIVER=milvus`）。本地 `mysql:8.0 + milvus` 已验证迁移、注册登录、知识库、Wiki、图库、上传入队等；后补二/三轮方言加固与 GoldenDB 6.1 实测差异修复（`clientFoundRows`、`INSERT IGNORE`、`GET_LOCK` 锁名、`ESCAPE ?` 绑定、解析行锁失败闭合、反链顺序等）；2026-12-21 因 GoldenDB 不支持触发器，改为应用层维护 `chunk_images` 投影与 `mcp_services.updated_at`；2026-12-22 移除 000001 回填迁移（仅保留 `000000_init` 基线），范围写路径在 MySQL 分支改为加锁取 ID 后按 ID 写入（PG/SQLite 保持原单条语句/原事务结构，不引入额外事务与行锁），`chunk_images` 投影 replace/patch/delete 统一带 `tenant_id` 过滤；限制见 `migrations/mysql/README.md`。 |
+| 2026-12-23 | ZS-35 | MCP 支持上传本地常见文档（PDF / DOCX / XLSX / PPTX / TXT 等）：新增 `prepare_document_upload` 工具与 `PUT /mcp/:endpoint_id/uploads/:upload_id` 上传路由；工具返回一次性 `upload_url` 与 `upload_token`，客户端用该令牌 PUT 文件字节后直接复用 `CreateKnowledgeFromFile` 入库（两步完成，无需再调 `add_document`）；上传令牌由工具签发（不依赖 MCP 端点 Bearer token，客户端无需读取端点配置），会话存 Redis、只保存令牌 SHA-256，Lua 原子比对并消费，导入前失败会恢复会话；`add_document` 补充文件 URL 说明，`file_name` 支持相对目录路径。 |
 
 ---
 
@@ -1049,3 +1050,38 @@
 - 已在 GoldenDB 6.1（`zntmh_agent SP10` / `zntmh_db SP9`）完成方言与 DDL 能力实测；完整迁移与应用全流程冒烟仍待在该环境执行；完整测试矩阵与注意事项见 `migrations/mysql/README.md`；
 - 本地 `.env` 切换不入库（PG 配置备份在 `.env.pg-backup`），回退：恢复 `.env` 后 `docker compose up -d app`。
 - **MySQL 回退注意**：触发器已从 MySQL 迁移中移除，投影只由应用层维护；若回退到仍依赖触发器的旧版二进制，`chunk_images` 将不再自动更新，需手动重建触发器或接受投影漂移（`mcp_services.updated_at` 旧版已显式写入，不受影响）。
+
+---
+
+## ZS-35 MCP 支持上传本地常见文档
+
+**目标**：MCP 端点原先只有 `add_document`，只能传 Markdown 文本或由服务端抓取 URL，无法把本地 PDF、DOCX、XLSX、PPTX、TXT 等文件交给知识库。新增两段式本地上传：工具签发一次性上传地址与令牌，客户端用 HTTP `PUT` 发送文件字节，服务端在一次请求内完成入库并异步入队解析（两步完成，无需再调用 `add_document`）。
+
+**改动位置**
+
+| 文件 | 改法 |
+| --- | --- |
+| `internal/mcpserver/upload.go`（新增） | `prepare_document_upload` 工具与处理器：校验知识库范围/写权限、扩展名与 `size_bytes`，生成 32 字节随机 `upload_id` / `upload_token`，会话存 Redis（只保存令牌 SHA-256、TTL 15 分钟），返回 `upload_url`、`upload_token`、`max_bytes`、`expires_at`、`instructions` 等；`UploadHandler`：校验一次性令牌（Redis Lua 原子比对并消费，错令牌不消耗会话；无 Redis 时回退进程内存储），加载端点/租户后调用 `ApplyMCPEndpointSession`，再校验工具开关、限流、知识库范围与写权限；`readUploadFile` 同时支持原始二进制 body 与 `multipart/form-data` 的 `file` 字段，流式写入临时文件（`MaxBytesReader` + `multipart.ReadForm`）避免大文件整份进内存；入库前失败（413/空文件/畸形 body/权限变化）通过 `restoreUploadSession` 放回会话；最终复用 `CreateKnowledgeFromFile`，重复文件返回 409；`file_name` 可带相对目录路径，保留知识库文件夹层级 |
+| `internal/mcpserver/server.go` | `Server` 增加 `redisClient` 与进程内会话表；注册 `prepare_document_upload` 工具；`WithHTTPContextFunc(withHTTPRequestOrigin)` 记录请求来源用于拼接 `upload_url`（优先 `APP_EXTERNAL_URL`，其次 `X-Forwarded-Proto/Host/Prefix`）；更新 `serverInstructions` 说明本地上传流程 |
+| `internal/mcpserver/tools_ingest.go` | `add_document` 描述补充「本地文件改用 `prepare_document_upload`」，`url` 参数说明支持网页或文件 URL |
+| `internal/types/mcp_endpoint_tools.go` | 新增 `MCPEndpointToolPrepareDocumentUpload = "prepare_document_upload"`，归入 ingest 组、`Destructive: true`（默认不勾选，已有端点需管理员手动开启） |
+| `internal/middleware/mcp_endpoint_auth.go` | 从 `MCPEndpointAuth` 抽出并导出 `ApplyMCPEndpointSession(c, ep, tenant)`，上传路由与普通 MCP 调用共用同一套端点会话上下文（租户、合成用户、principal、`TenantAPIKeyScope`） |
+| `internal/router/routes_mcp_endpoint.go` | 新增 `PUT /mcp/:endpoint_id/uploads/:upload_id`，**不挂** `MCPEndpointAuth`，由一次性上传令牌鉴权 |
+| `internal/mcpserver/upload_test.go`（新增）、`internal/mcpserver/tools_annotations_test.go` | 覆盖 prepare 返回一次性地址、原始 body/multipart 入库、超大 body 保留会话、缺令牌/错令牌不消耗、令牌绑定会话、跨端点拒绝、端点禁用、工具未开启、重复文件 409、服务错误透传；工具注解测试加入 `prepare_document_upload` |
+| `frontend/src/i18n/locales/{en-US,zh-CN}/datasource.ts` | 新增 `prepare_document_upload` / `prepare_document_uploadDesc`，更新 `add_documentDesc` |
+|`zsource-docs/03-features/08-mcp.md` | 写入工具表、本地上传流程与 curl 示例、令牌与限额说明、实现说明 |
+
+**行为与注意事项**
+
+- 上传令牌是一次性的、只对签发它的 `upload_id` 有效，并绑定端点、租户、知识库与文件名；令牌错误不会消耗会话，导入前失败会恢复会话，可重试同一个上传地址。
+- 上传地址前缀与 MCP 端点一致（`/mcp/<endpoint_id>/uploads/<upload_id>`），客户端无需接触 MCP 端点配置里的 Bearer token，也无需另配 API Key；反向代理需原样转发 `/mcp/` 路径（现有代理已包含）。
+- `prepare_document_upload` 调用与每次 `PUT` 都计入端点每分钟限流；文件大小受 `MAX_FILE_SIZE_MB`（默认 50MB）、支持类型、知识库范围与存储配额约束。
+- 上传完成后返回新建文档摘要，解析与索引异步执行；同一知识库内重复文件返回 409 并附带已存在文档。
+
+**风险 / 限制**
+
+- 未配置 Redis 时会话保存在单实例内存中，多副本部署时 `PUT` 必须落到签发会话的实例；生产环境应保证 Redis 可用。
+- 上传路由不经过 `MCPEndpointAuth`，安全性依赖一次性令牌（256 位随机、只存哈希、15 分钟过期、原子消费）与处理器内对端点启用状态、租户状态、工具开关和限流的再次校验。
+- 不涉及数据库表结构或迁移变更。
+
+**回退**：删除 `upload.go` / 路由注册 / 工具注册与 `mcp_endpoint_tools.go` 中的工具定义，前端与文档同步移除 `prepare_document_upload` 文案即可；`ApplyMCPEndpointSession` 可保留（纯重构，无行为变化）。

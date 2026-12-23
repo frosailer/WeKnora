@@ -19,18 +19,19 @@ const (
 // They intentionally differ from the agent-internal tool names where the
 // external contract is simpler (one query, server-side session handling).
 const (
-	MCPEndpointToolListKnowledgeBases = "list_knowledge_bases"
-	MCPEndpointToolSearchKnowledge    = "search_knowledge"
-	MCPEndpointToolGrepChunks         = "grep_chunks"
-	MCPEndpointToolListDocuments      = "list_documents"
-	MCPEndpointToolReadDocument       = "read_document"
-	MCPEndpointToolAsk                = "ask"
-	MCPEndpointToolWikiSearch         = "wiki_search"
-	MCPEndpointToolWikiReadPage       = "wiki_read_page"
-	MCPEndpointToolWikiIndex          = "wiki_index"
-	MCPEndpointToolAddDocument        = "add_document"
-	MCPEndpointToolUpdateDocument     = "update_document"
-	MCPEndpointToolDeleteDocument     = "delete_document"
+	MCPEndpointToolListKnowledgeBases    = "list_knowledge_bases"
+	MCPEndpointToolSearchKnowledge       = "search_knowledge"
+	MCPEndpointToolGrepChunks            = "grep_chunks"
+	MCPEndpointToolListDocuments         = "list_documents"
+	MCPEndpointToolReadDocument          = "read_document"
+	MCPEndpointToolAsk                   = "ask"
+	MCPEndpointToolWikiSearch            = "wiki_search"
+	MCPEndpointToolWikiReadPage          = "wiki_read_page"
+	MCPEndpointToolWikiIndex             = "wiki_index"
+	MCPEndpointToolAddDocument           = "add_document"
+	MCPEndpointToolPrepareDocumentUpload = "prepare_document_upload"
+	MCPEndpointToolUpdateDocument        = "update_document"
+	MCPEndpointToolDeleteDocument        = "delete_document"
 )
 
 // MCPEndpointToolDefinition is the settings-facing description of one tool.
@@ -56,6 +57,7 @@ var mcpEndpointToolCatalog = []MCPEndpointToolDefinition{
 	{Name: MCPEndpointToolWikiReadPage, Group: MCPEndpointToolGroupWiki},
 	{Name: MCPEndpointToolWikiIndex, Group: MCPEndpointToolGroupWiki},
 	{Name: MCPEndpointToolAddDocument, Group: MCPEndpointToolGroupIngest, Destructive: true},
+	{Name: MCPEndpointToolPrepareDocumentUpload, Group: MCPEndpointToolGroupIngest, Destructive: true},
 	{Name: MCPEndpointToolUpdateDocument, Group: MCPEndpointToolGroupIngest, Destructive: true},
 	{Name: MCPEndpointToolDeleteDocument, Group: MCPEndpointToolGroupIngest, Destructive: true},
 }

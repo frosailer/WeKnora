@@ -57,26 +57,38 @@ func MCPEndpointAuth(svc interfaces.MCPEndpointService, tenantSvc interfaces.Ten
 			return
 		}
 
-		scope := types.MCPEndpointScope(ep)
-		user := &types.User{
-			ID:       fmt.Sprintf("mcp-%s", ep.ID),
-			Username: fmt.Sprintf("mcp-%s", ep.ID),
-			Email:    fmt.Sprintf("mcp-%s@mcp.local", ep.ID),
-			TenantID: ep.TenantID,
-			IsActive: true,
-		}
-		applyAuthSession(c, authSession{
-			User:        user,
-			Principal:   types.MCPEndpointPrincipal(ep.TenantID, ep.ID),
-			TenantID:    ep.TenantID,
-			Tenant:      tenant,
-			Role:        types.TenantRoleViewer,
-			APIKeyScope: &scope,
-			Extra:       map[types.ContextKey]any{types.MCPEndpointContextKey: ep},
-			AuthSource:  types.AuthSourceMCPEndpoint,
-		})
+		ApplyMCPEndpointSession(c, ep, tenant)
 		c.Next()
 	}
+}
+
+// ApplyMCPEndpointSession attaches the authenticated workspace MCP endpoint
+// session to c: the endpoint's workspace, a synthetic machine user, an
+// MCP-endpoint principal and an API-key style scope derived from the
+// endpoint's tool allowlist and knowledge-base scope. MCPEndpointAuth calls it
+// after verifying the endpoint bearer token; capability-authenticated routes
+// (one-time upload URLs issued by prepare_document_upload) call it after
+// verifying their own token and loading the endpoint, so downstream services
+// see the same caller either way.
+func ApplyMCPEndpointSession(c *gin.Context, ep *types.MCPEndpoint, tenant *types.Tenant) {
+	scope := types.MCPEndpointScope(ep)
+	user := &types.User{
+		ID:       fmt.Sprintf("mcp-%s", ep.ID),
+		Username: fmt.Sprintf("mcp-%s", ep.ID),
+		Email:    fmt.Sprintf("mcp-%s@mcp.local", ep.ID),
+		TenantID: ep.TenantID,
+		IsActive: true,
+	}
+	applyAuthSession(c, authSession{
+		User:        user,
+		Principal:   types.MCPEndpointPrincipal(ep.TenantID, ep.ID),
+		TenantID:    ep.TenantID,
+		Tenant:      tenant,
+		Role:        types.TenantRoleViewer,
+		APIKeyScope: &scope,
+		Extra:       map[types.ContextKey]any{types.MCPEndpointContextKey: ep},
+		AuthSource:  types.AuthSourceMCPEndpoint,
+	})
 }
 
 // extractMCPEndpointToken reads "Authorization: Bearer mcp_..." only. Query

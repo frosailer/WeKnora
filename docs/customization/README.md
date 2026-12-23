@@ -73,12 +73,13 @@ docs/customization/
 | ZS-32 | 平台管理员可修改用户用户名与手机号 | 后端 `user` repo/service/interfaces、`handler/system.go`、`types/audit_log.go`、`router/routes_auth_tenant.go`；前端 `EditUserIdentityDialog.vue`、`UserManagement.vue`、`api/system`、i18n/审计 | 低 | 已实施 |
 | ZS-33 | 修复审批卡片内置操作判断；前端日志前缀去品牌 | `ToolApprovalCard.vue`、前端 console 日志前缀（8 个文件） | 低 | 已实施 |
 | ZS-34 | 主库切换 MySQL 8.0 / GoldenDB 6.1（`DB_DRIVER=mysql`，含种子数据/序列起点对齐 PG、GoldenDB 6.1 实测加固），向量库切换 Milvus | `internal/database/{dialect,dsn,migration}.go`、`internal/database/dialect/dialect.go`、`internal/container/container.go`、`migrations/mysql/`、`scripts/mysql/gen_mysql_baseline.py`、`internal/application/repository/*`（20+ 文件）、`internal/application/service/{automation_scheduler,document_progress,storagebackend,vectorstore}.go`、`.gitattributes` | 中-高（上游新增 versioned 迁移与 PG 方言 SQL 需同步补 MySQL 基线/分支；PG/SQLite 分支保留） | 已实施 |
+| ZS-35 | MCP 支持上传本地常见文档（PDF / DOCX / XLSX / PPTX / TXT 等）：`prepare_document_upload` 签发一次性上传地址与令牌，`PUT /mcp/:endpoint_id/uploads/:upload_id` 上传后直接入库 | `internal/mcpserver/upload.go`（新）、`internal/mcpserver/server.go`、`internal/mcpserver/tools_ingest.go`、`internal/types/mcp_endpoint_tools.go`、`internal/middleware/mcp_endpoint_auth.go`、`internal/router/routes_mcp_endpoint.go`、`internal/mcpserver/{upload,tools_annotations}_test.go`、前端 i18n ×2、`zsource-docs/03-features/08-mcp.md` | 中（上游改动 `internal/mcpserver` 工具目录与 `routes_mcp_endpoint.go` 时需保留上传路由与工具注册） | 已实施 |
 
 ## 4.1 已确认的决策（2026-11-13）
 
 | 决策点 | 结论 |
 | --- | --- |
-| 实施范围 | 全部已实施（ZS-01 ~ ZS-34） |
+| 实施范围 | 全部已实施（ZS-01 ~ ZS-35） |
 | 账号体系 | 用户名 + 密码登录；注册与成员查找用手机号（复用 `users.email` 列，零 DDL） |
 | 模型厂商 | 厂商下拉只保留「自定义 (OpenAI 兼容接口)」，其余厂商不注册 |
 | 全员可见模型 | 系统管理员创建模型时可勾选「全员可见」（`is_builtin=true`）；编辑模型不改 `managed_by` |
@@ -88,6 +89,7 @@ docs/customization/
 | 后端文案（ZS-12） | 提示词全量中文化；品牌词改「智源 / ZSource」；研发主体表述改为「产品研发部」 |
 | 验证方式 | 不做镜像构建，只做代码级自检（文件解析、品牌词残留扫描、差异复核）；ZS-34 例外，另用本地 docker（MySQL 8.0 + Milvus）做迁移与接口实测 |
 | 数据库 / 向量库（ZS-34） | 主库按行内要求改 MySQL 兼容：GoldenDB 6.1 集中式（MySQL 8.0.2x 兼容，默认 `utf8mb4_bin`、`lower_case_table_names=1`）；已在 `zntmh_agent SP10` / `zntmh_db SP9` 两套 GoldenDB 6.1 实例实测方言能力并据此加固（`clientFoundRows`、`INSERT IGNORE`、`GET_LOCK` 锁名、派生表+`FOR UPDATE` 丢锁等，详见 `migrations/mysql/README.md`）；向量库改 Milvus（`RETRIEVE_DRIVER=milvus`，已有实现）；Postgres/pgvector 不再作为主库与向量库 |
+| MCP 本地上传（ZS-35） | 采用两段式：`prepare_document_upload` 签发一次性 `upload_url` + `upload_token`，`PUT` 文件字节即入库（复用 `CreateKnowledgeFromFile`），不再调用 `add_document`；上传令牌由工具返回而不是复用 MCP 端点 Bearer token（客户端配置里的端点令牌不会暴露给模型/Shell）；单文件上传，`file_name` 可带相对目录路径保留知识库文件夹层级；不做 base64 传文件 |
 
 > 后续任务请沿用上面「无历史数据」的前提，不要再为兼容旧数据做额外分支。
 
@@ -193,6 +195,18 @@ docs/customization/
 - `internal/application/service/document_progress.go`、`storagebackend.go`、`vectorstore.go`、`automation_scheduler.go`（锁与 SQL 兼容、DoNothing 插入语义）
 - `go.mod` / `go.sum`、`.gitattributes`（`gorm.io/driver/mysql`；`go.mod/go.sum` 固定 LF）
 
+**MCP 本地上传（ZS-35）**
+
+- `internal/mcpserver/upload.go`（新增：`prepare_document_upload`、一次性上传会话、`UploadHandler`、原始二进制/multipart 读取、令牌校验与会话恢复）
+- `internal/mcpserver/server.go`（注册工具、Redis/内存会话、请求来源拼接 `upload_url`、`serverInstructions`）
+- `internal/mcpserver/tools_ingest.go`（`add_document` 描述与文件 URL 说明）
+- `internal/types/mcp_endpoint_tools.go`（新增 `prepare_document_upload`，ingest 组默认不勾选）
+- `internal/middleware/mcp_endpoint_auth.go`（抽出 `ApplyMCPEndpointSession`）
+- `internal/router/routes_mcp_endpoint.go`（注册 `PUT /mcp/:endpoint_id/uploads/:upload_id`）
+- `internal/mcpserver/upload_test.go`（新增）、`internal/mcpserver/tools_annotations_test.go`
+- `frontend/src/i18n/locales/{en-US,zh-CN}/datasource.ts`
+- `website-docs/03-features/08-mcp.md`、`zsource-docs/03-features/08-mcp.md`
+
 **解析引擎与沙箱（ZS-15）**
 
 - `frontend/src/config/parserEngines.ts`（云解析引擎隐藏清单与过滤函数）
@@ -202,7 +216,7 @@ docs/customization/
 
 ## 5.1 改动面评估
 
-仓库已合并上游 `main-rebs`，`git diff` 的基数不再等于初始定制基线，因此不再给出累计文件数；**以变更总表（ZS-01 ~ ZS-34）列出的文件为准**。逻辑改动集中在 6 处入口裁剪（纯删除，不新增分支）和 1 条深色模式 logo 反色规则；其余全部是字符串 / 颜色 / 资源替换。
+仓库已合并上游 `main-rebs`，`git diff` 的基数不再等于初始定制基线，因此不再给出累计文件数；**以变更总表（ZS-01 ~ ZS-35）列出的文件为准**。逻辑改动集中在 6 处入口裁剪（纯删除，不新增分支）和 1 条深色模式 logo 反色规则；其余全部是字符串 / 颜色 / 资源替换。
 
 | 类别 | 文件 | 是否必需 | 上游冲突面 | 可再压缩吗 |
 | --- | --- | --- | --- | --- |
@@ -225,7 +239,7 @@ docs/customization/
 | 账号体系 | `internal/types/user.go`、`service/user.go`、`handler/{auth,tenant_member,tenant_invitation,auth_register_by_invite,system}.go`、`types/organization.go`、`Login.vue`、`api/auth`、3 个管理弹窗、i18n ×2 | 必需（明确需求） | 中（认证协议） | 不能 |
 | 数据库方言（MySQL/GoldenDB） | `internal/database/*`、`internal/container/container.go`、`internal/application/repository/*`（20+ 文件）、`internal/application/service/{document_progress,storagebackend,vectorstore}.go`、`migrations/mysql/`、`scripts/mysql/gen_mysql_baseline.py` | 必需（行内要求 MySQL/GoldenDB 主库 + Milvus） | 中-高（上游迁移与 PG SQL 会持续新增） | 不能（不改无法在 MySQL 上运行） |
 
-**结论**：除入口裁剪和深色模式 logo 规则外，其余改动都是需求直接对应的最小编辑；接口层面只有 ZS-22 新增 1 个管理接口（`/system/admin/tenants/:id/storage-quota`），未改 HTTP 数据结构、ID 与存储键；ZS-34 新增 `DB_DRIVER=mysql` 驱动的表结构与方言分支（HTTP 接口不变）。资源文件占 27 个，属一次性替换；升级时按 `upstream-sync.md` 的冲突热区表处理，需求层面的完整清单见 §4 变更总表。
+**结论**：除入口裁剪和深色模式 logo 规则外，其余改动都是需求直接对应的最小编辑；接口层面只有 ZS-22 新增 1 个管理接口（`/system/admin/tenants/:id/storage-quota`），未改 HTTP 数据结构、ID 与存储键；ZS-34 新增 `DB_DRIVER=mysql` 驱动的表结构与方言分支（HTTP 接口不变）；ZS-35 新增 1 个 MCP 工具 `prepare_document_upload` 与上传路由 `PUT /mcp/:endpoint_id/uploads/:upload_id`（不改变现有 MCP 工具契约）。资源文件占 27 个，属一次性替换；升级时按 `upstream-sync.md` 的冲突热区表处理，需求层面的完整清单见 §4 变更总表。
 
 ## 6. 构建与验收
 
@@ -280,3 +294,4 @@ go build ./...
 - [ ] （ZS-34）`DB_DRIVER=mysql` 时应用健康启动，迁移到最新版本；`GET /api/v1/vector-stores` 返回 `__env_milvus__`（Milvus）
 - [ ] （ZS-34）MySQL 下注册/登录、知识库创建、系统设置、Wiki 页面/搜索/链接、图库列表、上传入队正常；限制见 `migrations/mysql/README.md`
 - [ ] （ZS-34）GoldenDB 6.1：无需 DBA 开启 `log_bin_trust_function_creators`（迁移不建触发器）；关注 `clientFoundRows` 与 `RowsAffected` 语义、迁移锁名非空、应用日志无 1093/3057/1205 等方言错误；图库投影 `chunk_images` 由应用层维护（上传/启停/编辑/删除/移动后与 `chunks.image_info` 一致）
+- [ ] （ZS-35）MCP 端点勾选 `prepare_document_upload` 后：调用工具拿到 `upload_url` / `upload_token`，用 `curl -X PUT --data-binary @文件 -H "Authorization: Bearer <upload_token>" <upload_url>` 可导入 PDF/DOCX/XLSX 等并返回文档；重复上传返回 409；错误令牌、过期会话或已消费令牌返回 404；未勾选该工具的端点调用上传返回 403

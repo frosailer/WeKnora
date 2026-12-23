@@ -57,9 +57,13 @@ type Server struct {
 	endpointRepo     interfaces.MCPEndpointRepository
 	db               *gorm.DB
 	cfg              *config.Config
+	redisClient      *redis.Client
 
 	limiter   *ratelimit.Limiter
 	lastTouch sync.Map // endpoint id -> time.Time of the last last_used_at write
+
+	uploadMu sync.Mutex
+	uploads  map[string]documentUploadSession
 
 	mcp     *server.MCPServer
 	handler http.Handler
@@ -97,6 +101,7 @@ func NewServer(
 		endpointRepo:     endpointRepo,
 		db:               db,
 		cfg:              cfg,
+		redisClient:      redisClient,
 		resourceCatalog:  resourceCatalog,
 		fileService:      fileService,
 		storageResolver:  storageResolver,
@@ -118,6 +123,7 @@ func NewServer(
 	s.handler = server.NewStreamableHTTPServer(
 		s.mcp,
 		server.WithStateLess(true),
+		server.WithHTTPContextFunc(withHTTPRequestOrigin),
 	)
 	return s
 }
@@ -131,8 +137,11 @@ func (s *Server) Handler() http.Handler {
 const serverInstructions = "ZSource knowledge workspace. Start with list_knowledge_bases to see what is in scope, " +
 	"then use search_knowledge for semantic questions, grep_chunks for exact keywords, read_document to read " +
 	"a whole document, and ask to get a synthesized answer with citations. Wiki tools browse the generated " +
-	"wiki when a knowledge base has one. Write tools (add/update/delete_document) exist only on endpoints " +
-	"that enabled them."
+	"wiki when a knowledge base has one. Write tools (add/update/delete_document, prepare_document_upload) exist " +
+	"only on endpoints that enabled them. To import a local file (PDF, DOCX, ...), call " +
+	"prepare_document_upload for a one-time upload URL and upload_token, then PUT the file bytes to the URL " +
+	"with \"Authorization: Bearer <upload_token>\"; do not base64 large files through tool arguments. " +
+	"Do not upload files in unsupported formats: skip them and report them to the user."
 
 // endpointFromContext returns the endpoint authenticated for this call.
 func endpointFromContext(ctx context.Context) (*types.MCPEndpoint, error) {
@@ -216,6 +225,7 @@ func (s *Server) toolCatalog() []server.ServerTool {
 		{Tool: wikiReadPageTool(), Handler: s.handleWikiReadPage},
 		{Tool: wikiIndexTool(), Handler: s.handleWikiIndex},
 		{Tool: addDocumentTool(), Handler: s.handleAddDocument},
+		{Tool: prepareDocumentUploadTool(), Handler: s.handlePrepareDocumentUpload},
 		{Tool: updateDocumentTool(), Handler: s.handleUpdateDocument},
 		{Tool: deleteDocumentTool(), Handler: s.handleDeleteDocument},
 	}
