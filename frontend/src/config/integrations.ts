@@ -36,6 +36,5 @@ export const INTEGRATION_PREVIEW_ITEMS: Array<{
   icon: IntegrationPreviewIcon
 }> = [
   { key: 'im', icon: { type: 'icon', name: 'chat-message' } },
-  { key: 'api', icon: { type: 'icon', name: 'secured' } },
   { key: 'mcpserver', icon: { type: 'icon', name: 'tools' } },
 ]

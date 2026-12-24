@@ -31,6 +31,8 @@
 | 2026-12-15 | 上游同步 | 合并 `upstream/main`（`e09481552`，v0.9.1）进 `dev-rebs`：7 个文件冲突已解决并重放全部定制，详见「上游同步记录（v0.9.1）」。 |
 | 2026-12-17 | ZS-34 | 数据库/向量库切换：新增 `DB_DRIVER=mysql` 接线与 MySQL 8.0 / GoldenDB 6.1 基线迁移（`migrations/mysql/`、`scripts/mysql/gen_mysql_baseline.py`）；仓储层 Postgres 方言全部改写为 MySQL 分支（Wiki/图库/任务队列/系统设置/审批 upsert 等）；向量库改用 Milvus（`RETRIEVE_DRIVER=milvus`）。本地 `mysql:8.0 + milvus` 已验证迁移、注册登录、知识库、Wiki、图库、上传入队等；后补二/三轮方言加固与 GoldenDB 6.1 实测差异修复（`clientFoundRows`、`INSERT IGNORE`、`GET_LOCK` 锁名、`ESCAPE ?` 绑定、解析行锁失败闭合、反链顺序等）；2026-12-21 因 GoldenDB 不支持触发器，改为应用层维护 `chunk_images` 投影与 `mcp_services.updated_at`；2026-12-22 移除 000001 回填迁移（仅保留 `000000_init` 基线），范围写路径在 MySQL 分支改为加锁取 ID 后按 ID 写入（PG/SQLite 保持原单条语句/原事务结构，不引入额外事务与行锁），`chunk_images` 投影 replace/patch/delete 统一带 `tenant_id` 过滤；限制见 `migrations/mysql/README.md`。 |
 | 2026-12-23 | ZS-35 | MCP 支持上传本地常见文档（PDF / DOCX / XLSX / PPTX / TXT 等）：新增 `prepare_document_upload` 工具与 `PUT /mcp/:endpoint_id/uploads/:upload_id` 上传路由；工具返回一次性 `upload_url` 与 `upload_token`，客户端用该令牌 PUT 文件字节后直接复用 `CreateKnowledgeFromFile` 入库（两步完成，无需再调 `add_document`）；上传令牌由工具签发（不依赖 MCP 端点 Bearer token，客户端无需读取端点配置），会话存 Redis、只保存令牌 SHA-256，Lua 原子比对并消费，导入前失败会恢复会话；`add_document` 补充文件 URL 说明，`file_name` 支持相对目录路径。 |
+| 2026-12-24 | ZS-13 补充 | 发布集成导航隐藏「API 集成」入口：仅从 `frontend/src/config/integrations.ts` 的 `INTEGRATION_PREVIEW_ITEMS` 移除 `api`，`INTEGRATION_TABS`、`IntegrationSettingsSection.vue` 的 API 分支与旧深链均保留（按 ZS-13 的最小隐藏约定，不做历史兼容分支）。 |
+| 2026-12-24 | ZS-34 补充 | 向量库默认标识去 WeKnora/xwrag 马甲：`internal/types/vectorstore.go` 的 schema 默认值与 `GetIndexNameOrDefault`、各 retriever（doris/elasticsearch v7+v8/milvus/opensearch/qdrant/tencentvectordb/weaviate）默认名称改为 `zsource` / `zsource_embeddings` / `Zsource_embeddings`；`docker-compose.yml` 的 `QDRANT_COLLECTION`/`MILVUS_COLLECTION` 默认值同步，前端向量库高级设置 placeholder 跟随新默认值。 |
 
 ---
 
@@ -400,7 +402,7 @@
 
 | 文件 | 改法 |
 | --- | --- |
-| `frontend/src/config/integrations.ts` | `INTEGRATION_PREVIEW_ITEMS` 只保留 `im`、`api`、`mcpserver`；**`INTEGRATION_TABS` 不动**（路由别名与深链仍可用） |
+| `frontend/src/config/integrations.ts` | `INTEGRATION_PREVIEW_ITEMS` 原只保留 `im`、`api`、`mcpserver`；2026-12-24 移除 `api`，只保留 `im`、`mcpserver`；**`INTEGRATION_TABS` 不动**（路由别名与深链仍可用） |
 | `frontend/src/views/settings/Settings.vue` | `navItems` 删除 `websearch`；`navGroups` 的 `data_extensions` 只保留 `vectorstore / parser / storage / sandbox` |
 | `frontend/src/views/agent/AgentEditorModal.vue` | 集成状态行删除「网页嵌入 · n」入口；`loadAgentIntegrationCounts` 只查 IM 渠道，不再调用 `listEmbedChannels`；左侧导航删除「网络搜索」项（`navItems` 与 `navGroups` 同步），配置区块保留但不可达 |
 | `frontend/src/components/AgentCreateContextualGuide.vue` | 删除指向 `agent-editor-nav-websearch` 的引导步骤（否则新手指引会在缺失目标上重试约 1.4s 再跳过） |
@@ -410,7 +412,7 @@
 
 **行为**
 
-- 设置左侧导航的「发布集成」只剩 IM 集成、API 集成、MCP 服务。
+- 设置左侧导航的「发布集成」只剩 IM 集成、MCP 服务（2026-12-24 起 `api` 入口隐藏，旧深链仍可打开原页面）。
 - 智能体编辑器的集成状态行只剩「IM 集成 · n」；左侧导航不再有「网络搜索」，新建引导也不再指向它。
 - 聊天输入框不再有网络搜索按钮（数据层的 provider 预取与开关兜底保留）。
 - 新对话选择智能体时，详情面板的「能力」区只剩「图片上传」，不再出现「网络搜索 开启/未配置/关闭」。

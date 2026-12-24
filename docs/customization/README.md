@@ -51,7 +51,7 @@ docs/customization/
 | ZS-10 | 工具箱移除「浏览器连接」 | `frontend/src/config/toolbox.ts`、`frontend/src/views/toolbox/Toolbox.vue`、`frontend/src/components/menu.vue`、`frontend/src/config/settingsAccess.ts`、`frontend/src/components/Input-field.vue`、`BrowserTaskPreview.vue` | 中（涉及联合类型与测试断言） | 已实施 |
 | ZS-11 | 语言选项全局收敛为 zh-CN / en-US | `frontend/src/views/settings/GeneralSettings.vue` | 低 | 已实施 |
 | ZS-12 | 后端对外文案品牌化 + 提示词中文化 | `config/prompt_templates/*.yaml`、`config/builtin_agents.yaml`、`internal/handler/memory.go` 等 9 个 Go 文件 | 高（YAML 由上游频繁调整） | 已实施 |
-| ZS-13 | 隐藏网页嵌入 / CLI / Chrome 插件 / Claw Skill / 网络搜索入口 | `frontend/src/config/integrations.ts`、`frontend/src/views/settings/Settings.vue` | 中（集成清单上游会持续新增） | 已实施 |
+| ZS-13 | 隐藏网页嵌入 / CLI / Chrome 插件 / Claw Skill / 网络搜索入口；隐藏发布集成中的「API 集成」入口（仅从预览入口移除，深链保留） | `frontend/src/config/integrations.ts`、`frontend/src/views/settings/Settings.vue` | 中（集成清单上游会持续新增） | 已实施 |
 | ZS-14 | 精简模型管理 + 管理员创建全员可见模型 | `ModelSettings.vue`、`ModelEditorDialog.vue`、`api/model/index.ts`、`internal/models/providers/builtin.go`、`internal/handler/model.go`、`internal/handler/dto/model.go`、`internal/application/service/model.go` | 中（厂商注册与模型服务逻辑） | 已实施 |
 | ZS-15 | 隐藏云解析引擎 + 移除沙箱文档链接 | `config/parserEngines.ts`、`stores/editorResources.ts`、`ParserEngineSettings.vue`、`SandboxSettings.vue`、`SandboxConfigEditorDrawer.vue` | 低 | 已实施 |
 | ZS-16 | 用户名登录 + 手机号注册（复用 email 列） | `internal/types/user.go`、`internal/application/service/user.go`、`internal/handler/{auth,tenant_member,tenant_invitation,auth_register_by_invite,system}.go`、`types/organization.go`、`Login.vue`、`api/auth`、`TenantMembers.vue`、`CreateUserDialog.vue`、`ResetPasswordDialog.vue`、i18n | 中（认证与用户标识） | 已实施 |
@@ -72,7 +72,7 @@ docs/customization/
 | ZS-31 | 用户名只允许小写字母和数字（登录 / 注册 / 管理员建号） | `Login.vue`、`CreateUserDialog.vue`、i18n ×2 | 低（需重建前端镜像） | 已实施 |
 | ZS-32 | 平台管理员可修改用户用户名与手机号 | 后端 `user` repo/service/interfaces、`handler/system.go`、`types/audit_log.go`、`router/routes_auth_tenant.go`；前端 `EditUserIdentityDialog.vue`、`UserManagement.vue`、`api/system`、i18n/审计 | 低 | 已实施 |
 | ZS-33 | 修复审批卡片内置操作判断；前端日志前缀去品牌 | `ToolApprovalCard.vue`、前端 console 日志前缀（8 个文件） | 低 | 已实施 |
-| ZS-34 | 主库切换 MySQL 8.0 / GoldenDB 6.1（`DB_DRIVER=mysql`，含种子数据/序列起点对齐 PG、GoldenDB 6.1 实测加固），向量库切换 Milvus | `internal/database/{dialect,dsn,migration}.go`、`internal/database/dialect/dialect.go`、`internal/container/container.go`、`migrations/mysql/`、`scripts/mysql/gen_mysql_baseline.py`、`internal/application/repository/*`（20+ 文件）、`internal/application/service/{automation_scheduler,document_progress,storagebackend,vectorstore}.go`、`.gitattributes` | 中-高（上游新增 versioned 迁移与 PG 方言 SQL 需同步补 MySQL 基线/分支；PG/SQLite 分支保留） | 已实施 |
+| ZS-34 | 主库切换 MySQL 8.0 / GoldenDB 6.1（`DB_DRIVER=mysql`，含种子数据/序列起点对齐 PG、GoldenDB 6.1 实测加固），向量库切换 Milvus；向量库默认索引/集合/库名改 ZSource 前缀（`zsource` / `zsource_embeddings` / `Zsource_embeddings`） | `internal/database/{dialect,dsn,migration}.go`、`internal/database/dialect/dialect.go`、`internal/container/container.go`、`migrations/mysql/`、`scripts/mysql/gen_mysql_baseline.py`、`internal/types/vectorstore.go`、`internal/application/repository/retriever/*`、`internal/application/repository/*`（20+ 文件）、`internal/application/service/{automation_scheduler,document_progress,storagebackend,vectorstore}.go`、`docker-compose.yml`、`.gitattributes` | 中-高（上游新增 versioned 迁移与 PG 方言 SQL 需同步补 MySQL 基线/分支；PG/SQLite 分支保留） | 已实施 |
 | ZS-35 | MCP 支持上传本地常见文档（PDF / DOCX / XLSX / PPTX / TXT 等）：`prepare_document_upload` 签发一次性上传地址与令牌，`PUT /mcp/:endpoint_id/uploads/:upload_id` 上传后直接入库 | `internal/mcpserver/upload.go`（新）、`internal/mcpserver/server.go`、`internal/mcpserver/tools_ingest.go`、`internal/types/mcp_endpoint_tools.go`、`internal/middleware/mcp_endpoint_auth.go`、`internal/router/routes_mcp_endpoint.go`、`internal/mcpserver/{upload,tools_annotations}_test.go`、前端 i18n ×2、`zsource-docs/03-features/08-mcp.md` | 中（上游改动 `internal/mcpserver` 工具目录与 `routes_mcp_endpoint.go` 时需保留上传路由与工具注册） | 已实施 |
 
 ## 4.1 已确认的决策（2026-11-13）
@@ -109,7 +109,7 @@ docs/customization/
 - `frontend/src/components/menu.vue`（侧栏 logo；删除深色模式 logo 反色规则）
 - `frontend/src/components/SpaceAvatar.vue`、`EmbedInputField.vue`、`AgentEmbedChannelPanel.vue`（品牌色常量）
 - `frontend/src/views/settings/Settings.vue`（Cloud 导航文案走 i18n；移除 Ollama / Cloud / 网络搜索导航项）
-- `frontend/src/config/integrations.ts`（发布集成导航只保留 IM / API / MCP）
+- `frontend/src/config/integrations.ts`（发布集成导航只保留 IM / MCP；API 集成入口已隐藏，tab/深链仍保留）
 - `frontend/src/views/agent/AgentEditorModal.vue`（去掉「网页嵌入」入口与嵌入渠道计数；去掉左侧「网络搜索」导航项）
 - `frontend/src/components/AgentCreateContextualGuide.vue`（去掉网络搜索引导步骤）
 - `frontend/src/components/Input-field.vue`（去掉网络搜索「去配置」引导）
@@ -191,6 +191,7 @@ docs/customization/
 - `internal/database/dialect/dialect.go`、`internal/database/dialect.go`、`internal/database/dsn.go`、`internal/database/migration.go`（`MySQL`/`IsMySQL`、`InsertDoNothingClauses`、MySQL DSN 与会话参数/`clientFoundRows`/`loc=UTC`+`time_zone='+00:00'`+`autocommit=1`、golang-migrate MySQL 驱动与 `DatabaseName` 锁名/版本查询）
 - `internal/container/container.go`（`DB_DRIVER=mysql` 分支、dialector 断言、`resolveStorageProviderPending` MySQL 取值）
 - `internal/application/repository/sql_dialect.go`（JSON 取值、大小写不敏感 LIKE、随机排序、`InsertDoNothingClauses` 包装）
+- `internal/types/vectorstore.go`、`internal/application/repository/retriever/{doris,elasticsearch/v7,elasticsearch/v8,milvus,opensearch,qdrant,tencentvectordb,weaviate}/*.go`、`docker-compose.yml`（向量库默认索引/集合/库名去 WeKnora/xwrag，改 `zsource` / `zsource_embeddings` / `Zsource_embeddings`；前端高级设置 placeholder 同步）
 - 仓储层方言改写：`chunk.go`、`chunk_image_edit.go`、`chunk_images_projection.go`（MySQL 无触发器，应用层维护 `chunk_images` 投影）、`knowledge.go`、`model_usage.go`、`organization.go`、`session.go`、`user.go`、`mcp_metadata.go`、`wiki_recovery.go`、`wiki_page.go`、`wiki_page_links.go`、`image_source_order.go`、`chunk_image_assets.go`、`temporary_document.go`、`task_queue.go`、`knowledge_span_repo.go`、`mcp_tool_approval_repository.go`、`system_setting.go`、`attachment_descriptions.go`、`knowledge_publication.go`、`sandbox_allocation.go`、`message_suggestion.go`、`tag.go`、`wiki_ingest_progress.go`
 - `internal/application/service/document_progress.go`、`storagebackend.go`、`vectorstore.go`、`automation_scheduler.go`（锁与 SQL 兼容、DoNothing 插入语义）
 - `go.mod` / `go.sum`、`.gitattributes`（`gorm.io/driver/mysql`；`go.mod/go.sum` 固定 LF）
@@ -264,12 +265,12 @@ go build ./...
 - [ ] 主界面：侧栏 logo、主题色为蓝色，菜单/上传/空态等图标均为蓝色，深色模式无绿色残留、无橙色反色
 - [ ] 头像菜单：无「帮助与文档」「GitHub」
 - [ ] 设置：无 Ollama、无 WeKnora Cloud、无网络搜索；成员管理无「了解 RBAC」
-- [ ] 设置 → 发布集成：只有 IM 集成、API 集成、MCP 服务（无网页嵌入 / CLI / Chrome 插件 / Claw Skill）
+- [ ] 设置 → 发布集成：只有 IM 集成、MCP 服务（无网页嵌入 / CLI / Chrome 插件 / Claw Skill / API 集成）
 - [ ] 智能体编辑器：集成状态行只有「IM 集成 · n」，无「网页嵌入」；左侧导航无「网络搜索」
 - [ ] 新对话选择智能体：详情「能力」区只有图片上传，无网络搜索
 - [ ] 聊天输入框：无网络搜索按钮
 - [ ] 设置 → IM 集成：描述只提钉钉/企业微信，无「查看接入文档」，平台下拉只有钉钉（首位）+ 企业微信
-- [ ] 设置 → API 集成：无「API 文档」区块，其余 API Key 功能正常
+- [ ] 设置 → 发布集成：无「API 集成」入口；旧 `?section=integration-api` 深链仍可打开原页面且无「API 文档」区块
 - [ ] 工具箱：只剩技能 / MCP；浏览器连接旧链接不报错
 - [ ] 对话输入框（选完智能体后）不再出现「本机浏览器」图标及 BrowserSkill 提示
 - [ ] 浏览器控制台无新增报错，前端 network 无 4xx/5xx 激增
