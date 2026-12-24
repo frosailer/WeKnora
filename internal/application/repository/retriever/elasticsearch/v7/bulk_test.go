@@ -36,12 +36,12 @@ func (f *fakeBulkServer) handler() http.HandlerFunc {
 			_, _ = io.WriteString(w, f.body)
 		case strings.HasSuffix(r.URL.Path, "/_mapping"):
 			_, _ = io.WriteString(w,
-				`{"xwrag_default":{"mappings":{"properties":{"chunk_id":{"type":"keyword"}}}}}`)
+				`{"zsource":{"mappings":{"properties":{"chunk_id":{"type":"keyword"}}}}}`)
 		case r.Method == http.MethodHead:
 			w.WriteHeader(http.StatusNotFound)
 		default:
 			_, _ = io.WriteString(w,
-				`{"acknowledged":true,"shards_acknowledged":true,"index":"xwrag_default"}`)
+				`{"acknowledged":true,"shards_acknowledged":true,"index":"zsource"}`)
 		}
 	}
 }

@@ -41,7 +41,7 @@ func NewElasticsearchEngineRepository(client *elasticsearch.Client,
 	log := logger.GetLogger(context.Background())
 	log.Info("[ElasticsearchV7] Initializing Elasticsearch v7 retriever engine repository")
 
-	indexName := typesLocal.ResolveIndexName(indexCfg, "ELASTICSEARCH_INDEX", "xwrag_default")
+	indexName := typesLocal.ResolveIndexName(indexCfg, "ELASTICSEARCH_INDEX", "zsource")
 
 	log.Infof("[ElasticsearchV7] Using index: %s", indexName)
 	res := &elasticsearchRepository{
